@@ -249,7 +249,7 @@ for (let i = 1; i < argv.length; i++) {
   };
   if (a.startsWith("--key=")) { flags.key = true; continue; }
   if (a.startsWith("--ttl=")) { flags.ttl = a.slice("--ttl=".length); continue; }
-  if (eat("capture") || eat("file") || eat("cursor") || eat("ttl") || eat("actor") || eat("to") || eat("source") || eat("reason") || eat("priority") || eat("status") || eat("objective") || eat("protocol") || eat("roster") || eat("thinking") || eat("thinking-level") || eat("risk") || eat("wake-in") || eat("save") || eat("checkpoint") || eat("task") || eat("n") || eat("title") || eat("label") || eat("caption") || eat("smart") || eat("worker") || eat("provider") || eat("model") || eat("role") || eat("auth") || eat("mode") || eat("max-minutes") || eat("max-sessions") || eat("max-tokens") || eat("confirm") || eat("dry-run") || eat("base-url") || eat("key") || eat("key-env") || eat("template") || eat("repo") || eat("remove") || eat("thread") || eat("port") || eat("host") || eat("symbol") || eat("symbol-id") || eat("limit") || eat("query") || eat("subject") || eat("max-claims") || eat("url") || eat("project") || eat("iteration") || eat("token-env") || eat("name") || eat("token")) continue;
+  if (eat("capture") || eat("file") || eat("cursor") || eat("ttl") || eat("actor") || eat("to") || eat("source") || eat("reason") || eat("priority") || eat("status") || eat("objective") || eat("protocol") || eat("wire") || eat("roster") || eat("thinking") || eat("thinking-level") || eat("risk") || eat("wake-in") || eat("save") || eat("checkpoint") || eat("task") || eat("n") || eat("title") || eat("label") || eat("caption") || eat("smart") || eat("worker") || eat("provider") || eat("model") || eat("role") || eat("auth") || eat("mode") || eat("max-minutes") || eat("max-sessions") || eat("max-tokens") || eat("confirm") || eat("dry-run") || eat("base-url") || eat("key") || eat("key-env") || eat("template") || eat("repo") || eat("remove") || eat("thread") || eat("port") || eat("host") || eat("symbol") || eat("symbol-id") || eat("limit") || eat("query") || eat("subject") || eat("max-claims") || eat("url") || eat("project") || eat("iteration") || eat("token-env") || eat("name") || eat("token")) continue;
   if (a === "--set") {
     const kv = String(argv[++i]);
     const m = kv.match(/^([\w.]+)=(.*)$/s);
@@ -409,7 +409,7 @@ Control room (spec 014 — compose/import/review/queue/preview/launch)
                                  add --pause-after-bot to stop after each completed provider session
   providers                     providers, keys (masked), and per-role mapping
   provider templates            pre-filled endpoint presets (zai, bigmodel, custom)
-  provider add <id> [--template t] [--worker claude|codex|openai-http] [--protocol openai|anthropic|custom] [--base-url url]
+  provider add <id> [--template t] [--worker claude|codex|openai-http] [--protocol openai|anthropic|custom] [--wire responses|chat-completions|anthropic] [--base-url url]
                 [--key-env VAR] [--model model] [--thinking-level level]
                                 store an API provider once per machine in ~/.atl/providers.json
                                 (key is prompted without echo; Ctrl+R shows/hides)
@@ -1417,7 +1417,7 @@ async function dispatch() {
         console.log("\nUse one: atl provider add zai --model glm-5.3 --thinking-level medium   (key is prompted without echo)");
       } else if (sub === "add") {
         const id = pos[1];
-        if (!id) throw new StateError("provider add needs a name: provider add <id> [--template t] [--worker claude|codex|openai-http] [--protocol openai|anthropic|custom] [--base-url url] [--key-env VAR] [--model model] [--thinking-level level]");
+        if (!id) throw new StateError("provider add needs a name: provider add <id> [--template t] [--worker claude|codex|openai-http] [--protocol openai|anthropic|custom] [--wire responses|chat-completions|anthropic] [--base-url url] [--key-env VAR] [--model model] [--thinking-level level]");
         const template = templateById(flags.template || (templateById(id) ? id : "custom"));
         const worker = String(flags.worker || template.worker || "claude").toLowerCase();
         if (!["claude", "codex", "openai-http"].includes(worker)) throw new StateError("--worker must be claude, codex, or openai-http");
@@ -1435,6 +1435,7 @@ async function dispatch() {
          const entry = upsertProvider(registry, id, {
            label: template.id === "custom" ? id : template.label,
            protocol: flags.protocol || template.protocol || "custom",
+           wire: flags.wire ?? template.wire ?? "",
            worker,
            base_url: String(base),
            api_key: key,
@@ -1443,7 +1444,7 @@ async function dispatch() {
            thinking_level: flags["thinking-level"] || flags.thinking || "",
            thinking_levels: template.thinkingLevels,
          });
-        const wireProblems = wireMismatches(entry.worker, entry.base_url);
+        const wireProblems = wireMismatches(entry.worker, entry.base_url, { protocol: entry.protocol, wire: entry.wire });
         if (wireProblems.length) throw new StateError(`refusing to save "${entry.id}": ${wireProblems.join("; ")}`);
         saveUserProviders(registry);
         console.log(`Saved provider "${entry.id}" in ${registryPath()}`);
@@ -1461,7 +1462,7 @@ async function dispatch() {
         if (!key) throw new StateError("No key entered. Use a non-empty key or --key-env VAR.");
         const registry = loadUserProviders();
         const entry = getProvider(registry, id);
-        if (!entry) throw new StateError(`no provider named "${id}" — add it first: atl provider add ${id} --key ...`);
+        if (!entry) throw new StateError(`no provider named "${id}" — add it first: atl provider add ${id} --key-env VAR`);
         upsertProvider(registry, id, { api_key: key });
         saveUserProviders(registry);
         console.log(`Updated the key for "${id}": ${maskKey(key)} (stored in ~/.atl/providers.json)`);

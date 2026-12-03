@@ -6272,7 +6272,7 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
       const protocolInput = document.querySelector("[data-pm-protocol]");
       const thinkingInput = document.querySelector("[data-pm-thinking]");
       const modelList = document.querySelector("#pmModelOptions");
-      if (urlInput) urlInput.value = template?.baseUrl?.[template?.worker || "codex"] || template?.baseUrl?.codex || template?.baseUrl?.claude || "";
+      if (urlInput) urlInput.value = template?.baseUrl?.[template?.worker || "codex"] || template?.baseUrl?.["openai-http"] || template?.baseUrl?.codex || template?.baseUrl?.claude || "";
       if (modelInput) modelInput.value = template?.models?.[0] || "";
       if (labelInput) labelInput.value = template?.label || "";
       if (workerInput) workerInput.value = template?.worker || "codex";

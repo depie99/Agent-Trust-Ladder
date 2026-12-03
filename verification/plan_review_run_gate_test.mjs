@@ -19,7 +19,7 @@ saveState(root, emptyState());
 fs.writeFileSync(path.join(root, "evidence.txt"), "planning evidence\n");
 fs.mkdirSync(path.join(root, "verification"), { recursive: true });
 fs.writeFileSync(path.join(root, "verification", "plan_review_run_gate_test.mjs"), "// verifier fixture\n");
-fs.writeFileSync(path.join(home, "providers.json"), JSON.stringify({ version: 1, providers: { test: { id: "test", base_url: "https://test.local/v1", api_key: "sk-test", worker: "codex", protocol: "custom" } } }) + "\n");
+fs.writeFileSync(path.join(home, "providers.json"), JSON.stringify({ version: 1, providers: { test: { id: "test", base_url: "https://test.local/v1", api_key: "sk-test", worker: "openai-http", protocol: "openai", model: "test-model" } } }) + "\n");
 
 const intent = "Plan while a queue run is active";
 const artifact = {
