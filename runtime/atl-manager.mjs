@@ -1410,9 +1410,10 @@ async function dispatch() {
       } else if (sub === "templates") {
         console.log("Provider templates (pre-filled base URLs; the model id comes from your plan):");
         for (const t of PROVIDER_TEMPLATES) {
-          console.log(`  ${t.id.padEnd(10)} ${t.label}`);
-          console.log(`             claude → ${t.baseUrl.claude || "(you supply the endpoint)"}`);
-          console.log(`             codex  → ${t.baseUrl.codex || "(you supply the endpoint)"}`);
+          console.log(`  ${t.id.padEnd(10)} ${t.label} (default: ${t.worker}${t.wire ? `, wire: ${t.wire}` : ""})`);
+          console.log(`             claude      → ${t.baseUrl.claude || "(you supply the endpoint)"}`);
+          console.log(`             codex       → ${t.baseUrl.codex || "(you supply the endpoint)"}`);
+          console.log(`             openai-http → ${t.baseUrl["openai-http"] || "(you supply the endpoint)"}`);
         }
         console.log("\nUse one: atl provider add zai --model glm-5.3 --thinking-level medium   (key is prompted without echo)");
       } else if (sub === "add") {

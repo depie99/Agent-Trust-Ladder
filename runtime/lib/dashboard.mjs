@@ -1480,8 +1480,9 @@ function writeManagerConfig(root, config) {
 }
 
 const PROVIDER_WORKER_OPTIONS = [
-  { key: "c", label: "claude — run it through the Claude Code CLI", note: "Anthropic-compatible endpoints (Z.ai GLM, bigmodel.cn, any /api/anthropic)." },
-  { key: "x", label: "codex — run it through the Codex CLI", note: "OpenAI-compatible endpoints (Z.ai coding API, any /v4 chat endpoint)." },
+  { key: "c", worker: "claude", label: "claude — run it through the Claude Code CLI", note: "Anthropic-compatible endpoints (api.anthropic.com, Z.ai / bigmodel.cn /api/anthropic)." },
+  { key: "x", worker: "codex", label: "codex — run it through the Codex CLI", note: "OpenAI Responses wire endpoints (api.openai.com/v1 or explicit Responses gateways)." },
+  { key: "h", worker: "openai-http", label: "openai-http — direct OpenAI-compatible HTTP", note: "OpenAI Chat Completions relays (OpenRouter, Gemini, DeepSeek, Ollama, Z.ai coding API)." },
 ];
 
 export function scanSessions(root) {
@@ -2537,6 +2538,10 @@ export async function runDashboard(root, { once = false, plain = false } = {}) {
             const template = PROVIDER_TEMPLATES[flow.templateIndex] || PROVIDER_TEMPLATES[0];
             flow.fields.template = template.id;
             flow.fields.worker = template.worker;
+            flow.fields.protocol = template.protocol || "custom";
+            flow.fields.wire = template.wire || "";
+            const workerIdx = PROVIDER_WORKER_OPTIONS.findIndex((opt) => opt.worker === template.worker);
+            flow.workerIndex = workerIdx >= 0 ? workerIdx : 0;
             flow.step = "name";
             providerWizardTextField(flow);
           }
@@ -2544,7 +2549,7 @@ export async function runDashboard(root, { once = false, plain = false } = {}) {
           if (name === "up" || name === "k") flow.workerIndex = Math.max(0, flow.workerIndex - 1);
           else if (name === "down" || name === "j") flow.workerIndex = Math.min(PROVIDER_WORKER_OPTIONS.length - 1, flow.workerIndex + 1);
           else if (name === "return") {
-            flow.fields.worker = PROVIDER_WORKER_OPTIONS[flow.workerIndex]?.key === "x" ? "codex" : "claude";
+            flow.fields.worker = PROVIDER_WORKER_OPTIONS[flow.workerIndex]?.worker || "claude";
             flow.step = "base";
             providerWizardTextField(flow);
           }
