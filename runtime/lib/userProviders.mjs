@@ -18,56 +18,71 @@ const REGISTRY_VERSION = 2;
 // `default` always means "let the provider decide".
 export const THINKING_LEVELS = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 export const PROVIDER_PROTOCOLS = ["openai", "anthropic", "custom"];
+export const PROVIDER_WIRES = ["responses", "chat-completions", "anthropic"];
 
-// Ready-made endpoint presets. `baseUrl` is keyed by the worker CLI that will
-// run the provider: claude speaks the Anthropic wire, codex the OpenAI one.
+const WORKER_EXPECTED_WIRE = {
+  codex: "responses",
+  claude: "anthropic",
+  "openai-http": "chat-completions",
+};
+
+// Ready-made endpoint presets. `baseUrl` is keyed by the worker that will run
+// the provider: claude speaks Anthropic, codex speaks OpenAI Responses, and
+// openai-http speaks OpenAI Chat Completions directly.
 export const PROVIDER_TEMPLATES = [
   {
     id: "openai",
     label: "OpenAI GPT (OpenAI-compatible)",
     protocol: "openai",
+    wire: "responses",
     worker: "codex",
     models: ["gpt-5.6", "gpt-5.6-codex", "gpt-5.3-codex"],
     thinkingLevels: THINKING_LEVELS,
-    baseUrl: { codex: "https://api.openai.com/v1", claude: "" },
+    baseUrl: { codex: "https://api.openai.com/v1", "openai-http": "https://api.openai.com/v1", claude: "" },
   },
   {
     id: "gemini",
     label: "Google Gemini (OpenAI-compatible)",
     protocol: "openai",
-    worker: "codex",
+    wire: "chat-completions",
+    worker: "openai-http",
     models: ["gemini-3.8-pro", "gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash"],
     thinkingLevels: THINKING_LEVELS,
-    baseUrl: { codex: "https://generativelanguage.googleapis.com/v1beta/openai/", claude: "" },
+    baseUrl: { "openai-http": "https://generativelanguage.googleapis.com/v1beta/openai/", codex: "", claude: "" },
   },
   {
     id: "zai",
     label: "Z.ai GLM (international)",
     protocol: "anthropic",
+    wire: "anthropic",
     worker: "claude",
     models: ["glm-5.3", "glm-5.3-flash", "glm-4.6", "glm-4.5", "glm-4.5-air"],
     thinkingLevels: THINKING_LEVELS,
     baseUrl: {
       claude: "https://api.z.ai/api/anthropic",
-      codex: "https://api.z.ai/api/coding/paas/v4",
+      "openai-http": "https://api.z.ai/api/coding/paas/v4",
+      codex: "",
     },
   },
   {
     id: "bigmodel",
     label: "Zhipu bigmodel.cn GLM (mainland China)",
     protocol: "anthropic",
+    wire: "anthropic",
     worker: "claude",
     models: ["glm-5.3", "glm-5.3-flash", "glm-4.6", "glm-4.5", "glm-4.5-air"],
     thinkingLevels: THINKING_LEVELS,
     baseUrl: {
       claude: "https://open.bigmodel.cn/api/anthropic",
-      codex: "https://open.bigmodel.cn/api/coding/paas/v4",
+      "openai-http": "https://open.bigmodel.cn/api/coding/paas/v4",
+      codex: "",
     },
   },
   {
     id: "anthropic",
     label: "Anthropic Claude (Anthropic-compatible)",
     protocol: "anthropic",
+    wire: "anthropic",
     worker: "claude",
     models: ["sonnet", "opus", "haiku", "claude-sonnet-4-6", "claude-opus-4-6"],
     thinkingLevels: THINKING_LEVELS,
@@ -77,19 +92,21 @@ export const PROVIDER_TEMPLATES = [
     id: "openrouter",
     label: "OpenRouter (OpenAI-compatible gateway)",
     protocol: "openai",
-    worker: "codex",
+    wire: "chat-completions",
+    worker: "openai-http",
     models: [],
     thinkingLevels: THINKING_LEVELS,
-    baseUrl: { codex: "https://openrouter.ai/api/v1", claude: "" },
+    baseUrl: { "openai-http": "https://openrouter.ai/api/v1", codex: "", claude: "" },
   },
   {
     id: "custom",
     label: "Custom endpoint (OpenAI / Anthropic / other)",
     protocol: "custom",
+    wire: "",
     worker: "codex",
     models: [],
     thinkingLevels: THINKING_LEVELS,
-    baseUrl: { claude: "", codex: "" },
+    baseUrl: { claude: "", codex: "", "openai-http": "" },
   },
 ];
 
@@ -153,6 +170,7 @@ export function upsertProvider(registry, id, fields) {
     label: String(fields.label || existing.label || cleanId),
     worker: String(fields.worker || existing.worker || "claude").toLowerCase(),
     protocol: String(fields.protocol || existing.protocol || "custom").toLowerCase(),
+    wire: normalizeWire(fields.wire ?? existing.wire ?? ""),
     base_url: String(fields.base_url ?? existing.base_url ?? ""),
     api_key: fields.api_key !== undefined ? String(fields.api_key) : String(existing.api_key || ""),
     model: fields.model ? String(fields.model) : String(existing.model || ""),
@@ -166,6 +184,10 @@ export function upsertProvider(registry, id, fields) {
   };
   registry.providers[cleanId] = entry;
   return entry;
+}
+
+export function normalizeWire(value) {
+  return String(value || "").trim().toLowerCase();
 }
 
 export function normalizeThinkingLevel(value) {
@@ -206,6 +228,7 @@ export function providerChoices(registry = loadUserProviders(), { env = process.
       worker: entry.worker,
       planning_only: entry.worker === "openai-http",
       protocol: entry.protocol || "custom",
+      wire: entry.wire || "",
       base_url: entry.base_url || "",
       model: entry.model || "",
       models: Array.isArray(entry.models) ? entry.models : [],
@@ -245,26 +268,110 @@ export function templateById(id) {
   return PROVIDER_TEMPLATES.find((t) => t.id === String(id || "").toLowerCase()) || null;
 }
 
-// Wire mismatches the worker CLIs cannot survive. Codex 0.149+ speaks the
-// Responses wire only (chat completions support was removed outright), and the
-// claude CLI speaks only the Anthropic wire, so a worker pointed at the other
-// wire's endpoint fails no matter what the config says. The markers cover the
-// endpoint shapes we actually know: z.ai/bigmodel coding endpoints are
-// chat-completions only, and "/anthropic" paths are the Anthropic wire.
-export function wireMismatches(worker, baseUrl) {
-  const url = String(baseUrl || "").toLowerCase();
-  if (!url) return [];
+function suggestedWorkerForWire(wire) {
+  if (wire === "anthropic") return "claude";
+  if (wire === "responses") return "codex";
+  if (wire === "chat-completions") return "openai-http";
+  return "";
+}
+
+function classifyEndpointUrl(baseUrl) {
+  const raw = String(baseUrl || "").trim();
+  const lower = raw.toLowerCase();
+  let host = "";
+  let port = "";
+  let pathname = lower;
+  try {
+    const parsed = new URL(raw);
+    host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    port = parsed.port || "";
+    pathname = parsed.pathname.replace(/\/+$/, "").toLowerCase();
+  } catch {
+    // Keep raw lowercased fallback when baseUrl is not a full URL yet.
+  }
+  const loopback = ["localhost", "127.0.0.1", "::1"].includes(host);
+  const anthropicUrl = host === "api.anthropic.com"
+    || host.endsWith(".anthropic.com")
+    || pathname.includes("/anthropic")
+    || pathname.endsWith("/messages");
+  const responsesOnlyUrl = pathname.endsWith("/responses");
+  const responsesCapableUrl = host === "api.openai.com"
+    || responsesOnlyUrl
+    || (host.endsWith(".openai.azure.com") && pathname.startsWith("/openai/v1"));
+  const zaiCodingPaas = pathname.includes("/api/coding/paas");
+  const chatOnlyUrl = zaiCodingPaas
+    || pathname.includes("/chat/completions")
+    || lower.includes("chat/completions")
+    || host === "openrouter.ai"
+    || host.endsWith(".openrouter.ai")
+    || ((host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl)
+    || (host === "generativelanguage.googleapis.com" && pathname.includes("/openai"))
+    || pathname.includes("/openai/deployments")
+    || (loopback && port === "11434" && /\/v1(\/|$)/.test(pathname));
+  const knownOpenAiHost = host === "api.openai.com"
+    || host === "openrouter.ai"
+    || host.endsWith(".openrouter.ai")
+    || ((host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl)
+    || (host === "generativelanguage.googleapis.com" && pathname.includes("/openai"))
+    || pathname.includes("/openai/deployments")
+    || host.endsWith(".openai.azure.com");
+  const genericV1Url = /\/v1(\/|$)/.test(pathname) && !anthropicUrl;
+  return { anthropicUrl, responsesOnlyUrl, responsesCapableUrl, zaiCodingPaas, chatOnlyUrl, knownOpenAiHost, genericV1Url };
+}
+
+// Wire mismatches workers cannot survive. Codex 0.149+ speaks only the OpenAI
+// Responses wire ("responses"), Claude Code speaks only the Anthropic wire
+// ("anthropic"), and openai-http speaks OpenAI Chat Completions
+// ("chat-completions"). Check explicit wire/protocol declarations first, then
+// enforce known endpoint shapes and require an explicit wire declaration for
+// generic /v1 relays that are not known to support the worker's wire.
+export function wireMismatches(worker, baseUrl, { protocol = "", wire = "" } = {}) {
+  const cleanWorker = String(worker || "").trim().toLowerCase();
+  const cleanProtocol = String(protocol || "").trim().toLowerCase();
+  const cleanWire = normalizeWire(wire);
+  const expectedWire = WORKER_EXPECTED_WIRE[cleanWorker] || "";
   const mismatches = [];
-  const chatOnly = url.includes("/api/coding/paas") || url.includes("chat/completions");
-  const anthropicWire = url.includes("/anthropic");
-  if (String(worker) === "codex" && anthropicWire) {
-    mismatches.push(`base URL "${baseUrl}" is the Anthropic wire — set this provider's worker to claude (codex only speaks the OpenAI wire)`);
+
+  if (cleanWire && PROVIDER_WIRES.includes(cleanWire) && expectedWire && cleanWire !== expectedWire) {
+    const suggested = suggestedWorkerForWire(cleanWire);
+    mismatches.push(`wire "${cleanWire}" does not match worker "${cleanWorker}" (expected wire: ${expectedWire})${suggested ? ` — set worker to ${suggested} or wire to ${expectedWire}` : ""}`);
   }
-  if (String(worker) === "codex" && chatOnly) {
-    mismatches.push(`endpoint "${baseUrl}" speaks chat completions only — codex 0.149+ removed that wire, so set this provider's worker to claude`);
+  if (cleanWorker === "claude" && cleanProtocol === "openai") {
+    mismatches.push(`protocol "openai" is incompatible with worker "claude" (expected wire: anthropic) — set worker to openai-http or codex, or protocol to anthropic`);
   }
-  if (String(worker) === "claude" && chatOnly) {
-    mismatches.push(`endpoint "${baseUrl}" is an OpenAI chat endpoint — set this provider's worker to codex (claude only speaks the Anthropic wire)`);
+  if (cleanWorker === "codex" && cleanProtocol === "anthropic") {
+    mismatches.push(`protocol "anthropic" is incompatible with worker "codex" (expected wire: responses) — set worker to claude`);
+  }
+  if (cleanWorker === "openai-http" && cleanProtocol === "anthropic") {
+    mismatches.push(`protocol "anthropic" is incompatible with worker "openai-http" (expected wire: chat-completions) — set worker to claude`);
+  }
+
+  const rawUrl = String(baseUrl || "").trim();
+  if (!rawUrl) return mismatches;
+  const info = classifyEndpointUrl(rawUrl);
+
+  if (cleanWorker === "codex") {
+    if (info.anthropicUrl) {
+      mismatches.push(`base URL "${baseUrl}" is the Anthropic wire (expected wire: responses) — set this provider's worker to claude`);
+    } else if (info.chatOnlyUrl) {
+      const fix = info.zaiCodingPaas ? "claude (Anthropic endpoint) or openai-http" : "openai-http";
+      mismatches.push(`endpoint "${baseUrl}" speaks chat completions only (expected wire: responses) — codex 0.149+ removed that wire, so set this provider's worker to ${fix}`);
+    } else if (!info.responsesCapableUrl && info.genericV1Url && cleanWire !== "responses") {
+      mismatches.push(`endpoint "${baseUrl}" is a generic /v1 relay not known to support the OpenAI Responses wire (expected wire: responses) — use worker "openai-http" for chat completions, or set wire="responses" if this relay implements /responses`);
+    }
+  } else if (cleanWorker === "claude") {
+    if (info.chatOnlyUrl || info.knownOpenAiHost || info.responsesOnlyUrl) {
+      const fix = info.responsesOnlyUrl ? "codex" : "openai-http or codex";
+      mismatches.push(`endpoint "${baseUrl}" is an OpenAI wire endpoint (expected wire: anthropic) — set this provider's worker to ${fix} (claude only speaks the Anthropic wire)`);
+    } else if (!info.anthropicUrl && info.genericV1Url && cleanWire !== "anthropic" && cleanProtocol !== "anthropic") {
+      mismatches.push(`endpoint "${baseUrl}" looks like an OpenAI /v1 endpoint (expected wire: anthropic) — set worker to openai-http or codex, or set wire="anthropic" if this endpoint speaks the Anthropic wire`);
+    }
+  } else if (cleanWorker === "openai-http") {
+    if (info.anthropicUrl) {
+      mismatches.push(`base URL "${baseUrl}" is the Anthropic wire (expected wire: chat-completions) — set this provider's worker to claude`);
+    } else if (info.responsesOnlyUrl) {
+      mismatches.push(`endpoint "${baseUrl}" is an OpenAI Responses endpoint (expected wire: chat-completions) — set this provider's worker to codex`);
+    }
   }
   return mismatches;
 }
@@ -282,7 +389,7 @@ export function validateProviderEntry(entry, { env = process.env, platform = pro
   if (!entry) problems.push("provider does not exist in ~/.atl/providers.json");
   else {
     if (!entry.base_url) problems.push(`no base URL stored — set it with 'atl provider add ${entry.id} --base-url ...' or the TUI p screen`);
-    if (!entry.api_key) problems.push(`no API key stored — set it with 'atl provider key ${entry.id} --key ...' or the TUI p screen`);
+    if (!entry.api_key) problems.push(`no API key stored — set it with 'atl provider key ${entry.id} --key-env VAR' or the TUI p screen`);
     if (!["claude", "codex", "openai-http"].includes(String(entry.worker || ""))) {
       problems.push(`worker "${entry.worker}" is not claude, codex, or openai-http`);
     } else if (entry.worker === "openai-http") {
@@ -301,7 +408,11 @@ export function validateProviderEntry(entry, { env = process.env, platform = pro
     if (!PROVIDER_PROTOCOLS.includes(String(entry.protocol || "custom").toLowerCase())) {
       problems.push(`protocol "${entry.protocol}" is not openai, anthropic, or custom`);
     }
-    problems.push(...wireMismatches(entry.worker, entry.base_url));
+    const wire = normalizeWire(entry.wire);
+    if (wire && !PROVIDER_WIRES.includes(wire)) {
+      problems.push(`wire "${entry.wire}" is not responses, chat-completions, or anthropic`);
+    }
+    problems.push(...wireMismatches(entry.worker, entry.base_url, { protocol: entry.protocol, wire }));
   }
   return problems;
 }
