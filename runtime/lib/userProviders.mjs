@@ -294,6 +294,11 @@ function classifyEndpointUrl(baseUrl) {
     || host.endsWith(".anthropic.com")
     || pathname.includes("/anthropic")
     || pathname.endsWith("/messages");
+  const isOpenRouter = host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+  const isDeepSeekOpenAi = (host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl;
+  const isGeminiOpenAi = host === "generativelanguage.googleapis.com" && pathname.includes("/openai");
+  const isAzureDeployment = pathname.includes("/openai/deployments");
+  const isOllamaV1 = loopback && port === "11434" && /\/v1(\/|$)/.test(pathname);
   const responsesOnlyUrl = pathname.endsWith("/responses");
   const responsesCapableUrl = host === "api.openai.com"
     || responsesOnlyUrl
@@ -302,18 +307,16 @@ function classifyEndpointUrl(baseUrl) {
   const chatOnlyUrl = zaiCodingPaas
     || pathname.includes("/chat/completions")
     || lower.includes("chat/completions")
-    || host === "openrouter.ai"
-    || host.endsWith(".openrouter.ai")
-    || ((host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl)
-    || (host === "generativelanguage.googleapis.com" && pathname.includes("/openai"))
-    || pathname.includes("/openai/deployments")
-    || (loopback && port === "11434" && /\/v1(\/|$)/.test(pathname));
+    || isOpenRouter
+    || isDeepSeekOpenAi
+    || isGeminiOpenAi
+    || isAzureDeployment
+    || isOllamaV1;
   const knownOpenAiHost = host === "api.openai.com"
-    || host === "openrouter.ai"
-    || host.endsWith(".openrouter.ai")
-    || ((host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl)
-    || (host === "generativelanguage.googleapis.com" && pathname.includes("/openai"))
-    || pathname.includes("/openai/deployments")
+    || isOpenRouter
+    || isDeepSeekOpenAi
+    || isGeminiOpenAi
+    || isAzureDeployment
     || host.endsWith(".openai.azure.com");
   const genericV1Url = /\/v1(\/|$)/.test(pathname) && !anthropicUrl;
   return { anthropicUrl, responsesOnlyUrl, responsesCapableUrl, zaiCodingPaas, chatOnlyUrl, knownOpenAiHost, genericV1Url };
@@ -332,7 +335,9 @@ export function wireMismatches(worker, baseUrl, { protocol = "", wire = "" } = {
   const expectedWire = WORKER_EXPECTED_WIRE[cleanWorker] || "";
   const mismatches = [];
 
-  if (cleanWire && PROVIDER_WIRES.includes(cleanWire) && expectedWire && cleanWire !== expectedWire) {
+  if (cleanWire && !PROVIDER_WIRES.includes(cleanWire)) {
+    mismatches.push(`wire "${wire}" is not responses, chat-completions, or anthropic`);
+  } else if (cleanWire && expectedWire && cleanWire !== expectedWire) {
     const suggested = suggestedWorkerForWire(cleanWire);
     mismatches.push(`wire "${cleanWire}" does not match worker "${cleanWorker}" (expected wire: ${expectedWire})${suggested ? ` — set worker to ${suggested} or wire to ${expectedWire}` : ""}`);
   }
@@ -408,11 +413,7 @@ export function validateProviderEntry(entry, { env = process.env, platform = pro
     if (!PROVIDER_PROTOCOLS.includes(String(entry.protocol || "custom").toLowerCase())) {
       problems.push(`protocol "${entry.protocol}" is not openai, anthropic, or custom`);
     }
-    const wire = normalizeWire(entry.wire);
-    if (wire && !PROVIDER_WIRES.includes(wire)) {
-      problems.push(`wire "${entry.wire}" is not responses, chat-completions, or anthropic`);
-    }
-    problems.push(...wireMismatches(entry.worker, entry.base_url, { protocol: entry.protocol, wire }));
+    problems.push(...wireMismatches(entry.worker, entry.base_url, { protocol: entry.protocol, wire: entry.wire }));
   }
   return problems;
 }

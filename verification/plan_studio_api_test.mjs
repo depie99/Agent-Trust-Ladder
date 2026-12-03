@@ -127,6 +127,12 @@ try {
   });
   assert.equal(badWireAdd.status, 400, "wire-incompatible provider add is refused before saving");
   assert.match(badWireAdd.body.error, /responses/i, "wire refusal names the expected wire");
+  const invalidWireAdd = await post("/api/providers", {
+    action: "add", id: "boguswire", worker: "openai-http", protocol: "openai", wire: "bogus",
+    base_url: "https://relay.example.test/v1", model: "m-1",
+  });
+  assert.equal(invalidWireAdd.status, 400, "unknown wire value is refused before saving");
+  assert.match(invalidWireAdd.body.error, /wire "bogus"/i);
   const explicitResponsesAdd = await post("/api/providers", {
     action: "add", id: "resp-gw", worker: "codex", protocol: "openai", wire: "responses",
     base_url: "https://relay.example.test/v1", model: "gpt-5.6",
