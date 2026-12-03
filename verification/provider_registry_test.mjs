@@ -92,6 +92,12 @@ assert.ok(wireMismatches("codex", "https://custom.example.com/gw", { protocol: "
 assert.ok(wireMismatches("openai-http", "https://api.anthropic.com", { protocol: "openai" }).some((msg) => /chat-completions/i.test(msg)), "openai-http rejects Anthropic endpoints");
 assert.deepEqual(wireMismatches("codex", "https://relay.example.com/v1", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses allows a custom Responses-capable /v1 gateway");
 assert.deepEqual(wireMismatches("claude", "https://relay.example.com/v1", { protocol: "anthropic", wire: "anthropic" }), [], "explicit wire=anthropic allows a custom Anthropic /v1 gateway");
+assert.deepEqual(wireMismatches("claude", "https://openrouter.ai/api/v1", { protocol: "anthropic", wire: "anthropic" }), [], "explicit wire=anthropic unlocks multi-wire gateways like OpenRouter for claude");
+assert.deepEqual(wireMismatches("codex", "https://myres.openai.azure.com/openai/deployments/gpt-5", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses unlocks Azure deployments when configured for Responses");
+assert.deepEqual(wireMismatches("codex", "http://localhost:11434/v1", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses unlocks Responses-capable Ollama builds");
+assert.ok(wireMismatches("codex", "https://api.z.ai/api/anthropic", { protocol: "openai", wire: "responses" }).length >= 1, "definitive Anthropic paths stay blocked for codex even with explicit wire=responses");
+assert.ok(wireMismatches("codex", "https://api.openai.com/v1/chat/completions", { protocol: "openai", wire: "responses" }).length >= 1, "literal chat/completions URLs stay blocked for codex even with explicit wire=responses");
+assert.ok(wireMismatches("claude", "https://api.openai.com/v1", { protocol: "anthropic", wire: "anthropic" }).length >= 1, "native api.openai.com stays blocked for claude even with explicit wire=anthropic");
 for (const chatUrl of [
   "https://openrouter.ai/api/v1",
   "https://api.deepseek.com/v1",

@@ -294,40 +294,47 @@ function classifyEndpointUrl(baseUrl) {
     || host.endsWith(".anthropic.com")
     || pathname.includes("/anthropic")
     || pathname.endsWith("/messages");
+  const isOpenAiNative = host === "api.openai.com";
   const isOpenRouter = host === "openrouter.ai" || host.endsWith(".openrouter.ai");
   const isDeepSeekOpenAi = (host === "api.deepseek.com" || host.endsWith(".deepseek.com")) && !anthropicUrl;
   const isGeminiOpenAi = host === "generativelanguage.googleapis.com" && pathname.includes("/openai");
   const isAzureDeployment = pathname.includes("/openai/deployments");
   const isOllamaV1 = loopback && port === "11434" && /\/v1(\/|$)/.test(pathname);
   const responsesOnlyUrl = pathname.endsWith("/responses");
-  const responsesCapableUrl = host === "api.openai.com"
+  const responsesCapableUrl = isOpenAiNative
     || responsesOnlyUrl
     || (host.endsWith(".openai.azure.com") && pathname.startsWith("/openai/v1"));
   const zaiCodingPaas = pathname.includes("/api/coding/paas");
-  const chatOnlyUrl = zaiCodingPaas
+  const hardChatOnlyUrl = zaiCodingPaas
     || pathname.includes("/chat/completions")
     || lower.includes("chat/completions")
-    || isOpenRouter
     || isDeepSeekOpenAi
-    || isGeminiOpenAi
-    || isAzureDeployment
-    || isOllamaV1;
-  const knownOpenAiHost = host === "api.openai.com"
-    || isOpenRouter
-    || isDeepSeekOpenAi
-    || isGeminiOpenAi
-    || isAzureDeployment
+    || isGeminiOpenAi;
+  const defaultChatRelayUrl = isOpenRouter || isAzureDeployment || isOllamaV1;
+  const hardOpenAiOnlyUrl = isOpenAiNative
+    || hardChatOnlyUrl
+    || responsesOnlyUrl
     || host.endsWith(".openai.azure.com");
   const genericV1Url = /\/v1(\/|$)/.test(pathname) && !anthropicUrl;
-  return { anthropicUrl, responsesOnlyUrl, responsesCapableUrl, zaiCodingPaas, chatOnlyUrl, knownOpenAiHost, genericV1Url };
+  return {
+    anthropicUrl,
+    responsesOnlyUrl,
+    responsesCapableUrl,
+    zaiCodingPaas,
+    hardChatOnlyUrl,
+    defaultChatRelayUrl,
+    hardOpenAiOnlyUrl,
+    genericV1Url,
+  };
 }
 
 // Wire mismatches workers cannot survive. Codex 0.149+ speaks only the OpenAI
 // Responses wire ("responses"), Claude Code speaks only the Anthropic wire
 // ("anthropic"), and openai-http speaks OpenAI Chat Completions
 // ("chat-completions"). Check explicit wire/protocol declarations first, then
-// enforce known endpoint shapes and require an explicit wire declaration for
-// generic /v1 relays that are not known to support the worker's wire.
+// enforce hard wire-incompatible endpoints unconditionally while letting an
+// explicit matching wire override multi-wire gateways (OpenRouter, Azure
+// deployments, Ollama, or custom /v1 relays).
 export function wireMismatches(worker, baseUrl, { protocol = "", wire = "" } = {}) {
   const cleanWorker = String(worker || "").trim().toLowerCase();
   const cleanProtocol = String(protocol || "").trim().toLowerCase();
@@ -358,18 +365,20 @@ export function wireMismatches(worker, baseUrl, { protocol = "", wire = "" } = {
   if (cleanWorker === "codex") {
     if (info.anthropicUrl) {
       mismatches.push(`base URL "${baseUrl}" is the Anthropic wire (expected wire: responses) — set this provider's worker to claude`);
-    } else if (info.chatOnlyUrl) {
+    } else if (info.hardChatOnlyUrl) {
       const fix = info.zaiCodingPaas ? "claude (Anthropic endpoint) or openai-http" : "openai-http";
       mismatches.push(`endpoint "${baseUrl}" speaks chat completions only (expected wire: responses) — codex 0.149+ removed that wire, so set this provider's worker to ${fix}`);
-    } else if (!info.responsesCapableUrl && info.genericV1Url && cleanWire !== "responses") {
+    } else if (info.defaultChatRelayUrl && cleanWire !== "responses") {
+      mismatches.push(`endpoint "${baseUrl}" defaults to chat completions (expected wire: responses) — set this provider's worker to openai-http, or set wire="responses" if this endpoint implements /responses`);
+    } else if (!info.responsesCapableUrl && !info.defaultChatRelayUrl && info.genericV1Url && cleanWire !== "responses") {
       mismatches.push(`endpoint "${baseUrl}" is a generic /v1 relay not known to support the OpenAI Responses wire (expected wire: responses) — use worker "openai-http" for chat completions, or set wire="responses" if this relay implements /responses`);
     }
   } else if (cleanWorker === "claude") {
-    if (info.chatOnlyUrl || info.knownOpenAiHost || info.responsesOnlyUrl) {
+    if (info.hardOpenAiOnlyUrl) {
       const fix = info.responsesOnlyUrl ? "codex" : "openai-http or codex";
       mismatches.push(`endpoint "${baseUrl}" is an OpenAI wire endpoint (expected wire: anthropic) — set this provider's worker to ${fix} (claude only speaks the Anthropic wire)`);
-    } else if (!info.anthropicUrl && info.genericV1Url && cleanWire !== "anthropic" && cleanProtocol !== "anthropic") {
-      mismatches.push(`endpoint "${baseUrl}" looks like an OpenAI /v1 endpoint (expected wire: anthropic) — set worker to openai-http or codex, or set wire="anthropic" if this endpoint speaks the Anthropic wire`);
+    } else if (!info.anthropicUrl && (info.defaultChatRelayUrl || info.genericV1Url) && cleanWire !== "anthropic" && cleanProtocol !== "anthropic") {
+      mismatches.push(`endpoint "${baseUrl}" defaults to the OpenAI wire (expected wire: anthropic) — set worker to openai-http or codex, or set wire="anthropic" if this endpoint speaks the Anthropic wire`);
     }
   } else if (cleanWorker === "openai-http") {
     if (info.anthropicUrl) {
