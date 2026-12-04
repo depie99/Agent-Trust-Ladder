@@ -1,0 +1,409 @@
+// ============================================================================
+// atl-trust-host.mjs - DSH host plugin (P2) for the ATL native surfaces.
+//
+// Cordis plugin module: export const name, inject, Config, apply(ctx, config).
+// It is importable from the package root with node:test and no DSH packages.
+//
+// Surfaces wired here (research/run-2026-12-04/ARCHITECTURE.md, API-WEB.md):
+//   R07/R08  tools/pre-execute participant (engine.evaluateGate)
+//   R09/R19  ctx.jobs recheck worker with updateProgress("atl verify T-002 - 61%")
+//   R20      toast data comes from the ledger through the snapshot
+//   R22/R23  ctx.commands.register: /trust, /verify, /gates
+//   web      ctx.connection.fetch.register: GET /api/atl/trust/snapshot,
+//            POST /api/atl/trust/action, GET /api/atl/trust/receipt
+//   R25      plugin Config schema: the five toggles (pins is the stretch row)
+//
+// Fail quiet: every registration is feature-detected and individually isolated.
+// A host without a service keeps the tool-only behaviour, and a failing
+// registration never breaks plugin loading. The gate participant returns next()
+// on any ATL error and logs at most once.
+// ============================================================================
+
+import {
+  classify,
+  evaluateGate,
+  openSessionLedger,
+  recordGateDecision,
+  recordSelection,
+  recordToggle,
+  startRecheck,
+} from "../dsh/lib/engine.mjs";
+import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
+import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
+
+export const name = "atl-trust";
+export const inject = ["tools", "commands", "jobs", "connection"];
+
+export const DEFAULT_CONFIG = Object.freeze({
+  gate: true,
+  verdict: true,
+  panel: true,
+  pins: false,
+  tuiField: true,
+  ladderFile: "references/ladder.md",
+  staleDays: 7,
+  root: "",
+  taskClass: "feature_work",
+});
+
+function booleanOr(value, fallback) {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+export function normalizeConfig(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const staleDays = Number.isFinite(input.staleDays) ? Math.max(1, Math.min(365, Math.floor(input.staleDays))) : DEFAULT_CONFIG.staleDays;
+  return {
+    gate: booleanOr(input.gate, DEFAULT_CONFIG.gate),
+    verdict: booleanOr(input.verdict, DEFAULT_CONFIG.verdict),
+    panel: booleanOr(input.panel, DEFAULT_CONFIG.panel),
+    pins: booleanOr(input.pins, DEFAULT_CONFIG.pins),
+    tuiField: booleanOr(input.tuiField, DEFAULT_CONFIG.tuiField),
+    ladderFile: typeof input.ladderFile === "string" && input.ladderFile.length > 0 ? input.ladderFile : DEFAULT_CONFIG.ladderFile,
+    staleDays: staleDays,
+    root: typeof input.root === "string" ? input.root : DEFAULT_CONFIG.root,
+    taskClass: typeof input.taskClass === "string" && input.taskClass.length > 0 ? input.taskClass : DEFAULT_CONFIG.taskClass,
+  };
+}
+
+function validateConfig(raw) {
+  const input = raw === undefined || raw === null ? {} : raw;
+  if (typeof input !== "object" || Array.isArray(input)) {
+    return { issues: [{ message: "config must be an object", path: [] }] };
+  }
+  const issues = [];
+  ["gate", "verdict", "panel", "pins", "tuiField"].forEach((key) => {
+    if (input[key] !== undefined && typeof input[key] !== "boolean") {
+      issues.push({ message: key + " must be a boolean", path: [key] });
+    }
+  });
+  if (input.staleDays !== undefined && (!Number.isFinite(input.staleDays) || input.staleDays < 1)) {
+    issues.push({ message: "staleDays must be a positive number", path: ["staleDays"] });
+  }
+  if (input.root !== undefined && typeof input.root !== "string") {
+    issues.push({ message: "root must be a string", path: ["root"] });
+  }
+  if (input.ladderFile !== undefined && typeof input.ladderFile !== "string") {
+    issues.push({ message: "ladderFile must be a string", path: ["ladderFile"] });
+  }
+  if (input.taskClass !== undefined && typeof input.taskClass !== "string") {
+    issues.push({ message: "taskClass must be a string", path: ["taskClass"] });
+  }
+  if (issues.length > 0) return { issues: issues };
+  return { value: normalizeConfig(input) };
+}
+
+// A hand-written Standard Schema v1 validator (docs/user/develop/basic/config.md:
+// "Cordis accepts any Standard Schema validator"). It is callable like a
+// schemastery schema so a direct Config(raw) call also returns the resolved
+// values, and it needs no host package at import time (keeps node --test green).
+export function createConfigSchema() {
+  const schema = function (raw) {
+    const result = validateConfig(raw);
+    if (result.issues) {
+      const detail = result.issues.map((issue) => issue.path.join(".") + " " + issue.message).join("; ");
+      throw new Error("invalid ATL config: " + detail);
+    }
+    return result.value;
+  };
+  schema["~standard"] = {
+    version: 1,
+    vendor: "atl-trust",
+    validate: validateConfig,
+  };
+  return schema;
+}
+
+export const Config = createConfigSchema();
+
+function errorMessage(error) {
+  if (!error) return "unknown error";
+  return error.message ? String(error.message) : String(error);
+}
+
+function sessionIdOf(value) {
+  try {
+    const agent = value && value.agent;
+    if (!agent) return null;
+    const direct = agent.sessionId !== undefined ? agent.sessionId
+      : agent.session && agent.session.id !== undefined ? agent.session.id
+      : null;
+    return typeof direct === "string" ? direct : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function makeLogger() {
+  let logged = false;
+  return function logOnce(where, error) {
+    if (logged) return;
+    logged = true;
+    try {
+      console.warn("[atl-trust] " + where + " unavailable: " + errorMessage(error));
+    } catch (ignore) {
+      // logging must never break the plugin
+    }
+  };
+}
+
+export function apply(ctx, rawConfig) {
+  const config = normalizeConfig(rawConfig);
+  const logOnce = makeLogger();
+  const root = function () {
+    if (config.root && config.root.length > 0) return config.root;
+    try {
+      return process.cwd();
+    } catch (error) {
+      return "";
+    }
+  };
+  registerGate(ctx, config, root, logOnce);
+  registerRoutes(ctx, config, root, logOnce);
+  registerCommands(ctx, config, root, logOnce);
+}
+
+// ---- R07/R08: the tools/pre-execute participant ---------------------------
+
+function registerGate(ctx, config, root, logOnce) {
+  if (!config.gate) return;
+  if (!ctx || typeof ctx.on !== "function") {
+    logOnce("gate", new Error("ctx.on is missing"));
+    return;
+  }
+  try {
+    ctx.on("tools/pre-execute", async function (exec, next) {
+      try {
+        if (!exec || typeof exec.name !== "string") return await next();
+        const decision = await evaluateGate({
+          toolName: exec.name,
+          args: exec.arguments,
+          root: root(),
+          sessionId: sessionIdOf(exec),
+          config: config,
+          ctx: ctx,
+        });
+        if (decision && typeof decision.kind === "string") return decision;
+        return await next();
+      } catch (error) {
+        logOnce("gate", error);
+        return await next();
+      }
+    });
+  } catch (error) {
+    logOnce("gate", error);
+  }
+}
+
+// ---- web routes: snapshot, action, receipt --------------------------------
+
+function parsePercent(text) {
+  if (typeof text !== "string") return null;
+  const match = /(\d{1,3})\s*%/.exec(text);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
+}
+
+function registerRoutes(ctx, config, root, logOnce) {
+  const connection = ctx && ctx.connection;
+  const fetch = connection && connection.fetch;
+  if (!fetch || typeof fetch.register !== "function") {
+    logOnce("routes", new Error("ctx.connection.fetch.register is missing"));
+    return;
+  }
+  const json = function (value, status) {
+    return Response.json(value, { status: status || 200, headers: { "cache-control": "no-store" } });
+  };
+  const register = function (path, methods, handler) {
+    try {
+      fetch.register({
+        path: path,
+        methods: methods,
+        requestBody: "buffered",
+        async fetch(request) {
+          try {
+            return await handler(request);
+          } catch (error) {
+            return json({ error: errorMessage(error) }, 400);
+          }
+        },
+      });
+    } catch (error) {
+      logOnce("route " + path, error);
+    }
+  };
+
+  register("/api/atl/trust/snapshot", ["GET"], async function (request) {
+    const url = new URL(request.url);
+    const sessionId = url.searchParams.get("session") || null;
+    const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+    return json(overlayJobProgress(snapshot, ctx));
+  });
+
+  register("/api/atl/trust/action", ["POST"], async function (request) {
+    let body = {};
+    try {
+      body = await request.json();
+    } catch (error) {
+      body = {};
+    }
+    const action = body && typeof body.action === "string" ? body.action : "";
+    const sessionId = body && typeof body.sessionId === "string" ? body.sessionId : null;
+    if (action === "recheck") {
+      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : snapshot.verdict.itemId;
+      if (!itemId) return json({ error: "No receipt to recheck." }, 400);
+      const started = startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx });
+      return json({ jobId: started.jobId, itemId: itemId, label: started.label });
+    }
+    if (action === "select-item") {
+      const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : null;
+      if (!itemId) return json({ error: "itemId is required." }, 400);
+      await recordSelection({ root: root(), itemId: itemId, sessionId: sessionId });
+      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      return json({ ok: true, itemId: itemId, verdict: snapshot.verdict });
+    }
+    if (action === "toggle") {
+      const id = typeof body.id === "string" ? body.id : "";
+      const surface = resolveConfig({ pluginConfig: config }).surfaces.find((row) => row.id === id);
+      if (!surface) return json({ error: "Unknown toggle." }, 400);
+      await recordToggle({ root: root(), id: id, enabled: body.enabled !== false, sessionId: sessionId });
+      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      return json({ ok: true, config: snapshot.config });
+    }
+    if (action === "approve" || action === "reject") {
+      await recordGateDecision({
+        root: root(),
+        itemId: typeof body.itemId === "string" ? body.itemId : null,
+        decision: action,
+        toolName: typeof body.toolName === "string" ? body.toolName : null,
+        sessionId: sessionId,
+      });
+      return json({ ok: true, action: action });
+    }
+    return json({ error: "Unknown action." }, 400);
+  });
+
+  register("/api/atl/trust/receipt", ["GET"], async function (request) {
+    const url = new URL(request.url);
+    const itemId = url.searchParams.get("item") || "";
+    if (!itemId) return json({ error: "item is required." }, 400);
+    const ledger = openSessionLedger({ root: root(), config: config });
+    const read = ledger.read();
+    const record = read.state && read.state.items ? read.state.items[itemId] : null;
+    return json({
+      itemId: itemId,
+      title: record && record.title ? record.title : null,
+      rung: record && record.rung ? record.rung : null,
+      treeHash: ledger.treeHash(),
+      mode: ledger.mode,
+      markdown: ledger.receiptMarkdown(itemId),
+    });
+  });
+}
+
+function overlayJobProgress(snapshot, ctx) {
+  if (!snapshot || !snapshot.recheck || snapshot.recheck.jobId === null || snapshot.recheck.jobId === undefined) return snapshot;
+  const jobs = ctx && ctx.jobs;
+  if (!jobs || typeof jobs.get !== "function") return snapshot;
+  try {
+    const view = jobs.get(snapshot.recheck.jobId);
+    if (!view || typeof view !== "object") return snapshot;
+    const status = typeof view.status === "string" ? view.status : "running";
+    if (status === "completed" || status === "killed" || status === "failed") {
+      return Object.assign({}, snapshot, { recheck: null });
+    }
+    const percent = parsePercent(view.progress);
+    if (percent === null) return snapshot;
+    const recheck = Object.assign({}, snapshot.recheck, { percent: percent });
+    return Object.assign({}, snapshot, {
+      recheck: recheck,
+      jobs: [{ id: recheck.jobId, label: recheck.label, progressLine: recheck.label + " \u00b7 " + String(percent) + "%" }],
+    });
+  } catch (error) {
+    return snapshot;
+  }
+}
+
+// ---- R22/R23: commands ----------------------------------------------------
+
+function registerCommands(ctx, config, root, logOnce) {
+  const commands = ctx && ctx.commands;
+  if (!commands || typeof commands.register !== "function") {
+    logOnce("commands", new Error("ctx.commands.register is missing"));
+    return;
+  }
+  const register = function (definition) {
+    try {
+      commands.register(definition);
+    } catch (error) {
+      logOnce("command " + definition.name, error);
+    }
+  };
+
+  register({
+    name: "trust",
+    description: "Open the ATL trust profile in the side pane (/trust [receipt] <item>)",
+    input: { hint: "[receipt] <item>" },
+    handler: async function (invocation) {
+      const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
+      const sessionId = sessionIdOf(invocation);
+      try {
+        if (/^receipt/i.test(raw)) {
+          const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+          const itemId = raw.replace(/^receipt/i, "").trim() || snapshot.verdict.itemId;
+          if (!itemId) return { kind: "error", text: "No receipt selected. Record evidence first." };
+          const ledger = openSessionLedger({ root: root(), config: config });
+          return { kind: "success", text: ledger.receiptMarkdown(itemId) };
+        }
+        if (raw.length > 0) {
+          try { await recordSelection({ root: root(), itemId: raw, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
+        }
+        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+        return { kind: "success", text: formatTrustReport(snapshot, { openTab: true }) };
+      } catch (error) {
+        logOnce("command trust", error);
+        return { kind: "error", text: "ATL trust store is unavailable: " + errorMessage(error) };
+      }
+    },
+  });
+
+  register({
+    name: "verify",
+    description: "Re-run stale receipts as a job (/verify <item>)",
+    input: { hint: "<item>" },
+    handler: async function (invocation) {
+      const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
+      const sessionId = sessionIdOf(invocation);
+      try {
+        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+        const itemId = raw || snapshot.verdict.itemId;
+        if (!itemId) return { kind: "error", text: "No receipt to re-run." };
+        startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx });
+        return { kind: "success", text: formatVerifyText(snapshot, itemId) };
+      } catch (error) {
+        logOnce("command verify", error);
+        return { kind: "error", text: "ATL recheck is unavailable: " + errorMessage(error) };
+      }
+    },
+  });
+
+  register({
+    name: "gates",
+    description: "List open gates",
+    input: { hint: "" },
+    handler: async function (invocation) {
+      const sessionId = sessionIdOf(invocation);
+      try {
+        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+        return { kind: "success", text: formatGatesReport(snapshot) };
+      } catch (error) {
+        logOnce("command gates", error);
+        return { kind: "error", text: "ATL gates are unavailable: " + errorMessage(error) };
+      }
+    },
+  });
+}
+
+export { classify, evaluateGate, computeSnapshot };
