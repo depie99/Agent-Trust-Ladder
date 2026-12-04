@@ -549,10 +549,15 @@ const ROW_CHECKS = {
       card = await page.locator(s.pluginCard).count()
       toggles = await page.locator(s.settingsToggle).count()
       if (!card) {
-        const atl = page.locator(':text-is("ATL")').first()
-        if (await atl.count()) { await atl.click({ timeout: 2000 }).catch(() => null); await page.waitForTimeout(800) }
-        card = await page.locator(s.pluginCard).count()
-        toggles = await page.locator(s.settingsToggle).count()
+        // Verifier/P5 route: Plugins -> "View @depie99/atl-trust-dsh" opens the
+        // config sheet; fall back through the package name and the card title.
+        for (const label of ['View @depie99/atl-trust-dsh', 'atl-trust', 'ATL']) {
+          const target = page.locator('button:has-text("' + label + '"), a:has-text("' + label + '"), [role="button"]:has-text("' + label + '")').first()
+          if (await target.count()) { await target.click({ timeout: 2500 }).catch(() => null); await page.waitForTimeout(900) }
+          card = await page.locator(s.pluginCard).count()
+          toggles = await page.locator(s.settingsToggle).count()
+          if (card || toggles) break
+        }
       }
     }
     if (!card && !toggles) return { ok: false, detail: 'no ATL plugin card/settings sheet in plugins.bundle.config after navigating Plugins -> ATL', state: 'plugins' }
@@ -808,11 +813,14 @@ export async function launchAndRun(options) {
   const variantTiming = []
   const pinCheck = { ok: false, detail: 'host version not observed' }
   try {
-    await Promise.all(variants.map(async (variant) => {
+    const STATE_ROWS = ['R03', 'R09', 'R15', 'R16', 'R20', 'R25']
+    await Promise.all(variants.map(async (variant, variantIndex) => {
       const variantStart = Date.now()
       const session = await openPage(browser, launched.url, { theme: variant.theme, width: variant.width, reducedMotion: false })
       try {
         const cards = await openSessionOn(session.page)
+        // V1 is a per-action criterion: discard page-load layout shifts.
+        await session.page.evaluate(() => { window.__atlCls = 0 }).catch(() => null)
         if (!pinCheck.ok) {
           const info = await session.page.evaluate(() => (window.__DSH_BOOT__ === undefined ? '' : JSON.stringify(window.__DSH_BOOT__))).catch(() => '')
           const match = String(info).match(/0\.2\.3-alpha\.3/)
@@ -821,6 +829,21 @@ export async function launchAndRun(options) {
         for (const row of selected) {
           const assessment = ROW_CHECKS[row]
           if (!assessment) continue
+          // Stateful rows mutate the shared ledger; assert them once (variant 0)
+          // and reuse that result so parallel variants cannot race the state.
+          if (variantIndex > 0 && STATE_ROWS.includes(row)) continue
+          if (row === 'R37') {
+            await openSessionOn(session.page).catch(() => null)
+            await session.page.waitForTimeout(1000)
+            await session.page.evaluate(() => { window.__atlCls = 0 }).catch(() => null)
+          }
+          // Stateful surfaces need the real 4/5 seeded state; earlier rows in
+          // other variants may have rechecked to 5/5 (buttons/counts hide).
+          if (['R03', 'R09', 'R15', 'R16', 'R20'].includes(row)) {
+            try { await options.seed.seedScenario('fresh-4of5', { root: workspace }) } catch { /* reported by the row */ }
+            await session.page.waitForTimeout(2500)
+            await session.page.evaluate(() => { window.__atlCls = 0 }).catch(() => null)
+          }
           const rowStart = Date.now()
           let state
           try {
