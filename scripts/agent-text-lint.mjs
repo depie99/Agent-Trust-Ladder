@@ -244,6 +244,32 @@ else {
   }
 }
 
+// 12. Orphan monitoring: text with no reading path is dead weight even when it is well written.
+const publishedDocs = new Set();
+const sitePath = path.join(root, "docs", "site.json");
+if (fs.existsSync(sitePath)) {
+  try {
+    for (const page of JSON.parse(readText(sitePath))) if (page && page.source) publishedDocs.add(path.basename(page.source));
+  } catch { warn("orphan-doc", "docs/site.json is not parseable; orphan monitoring skipped", sitePath); }
+}
+const markdownFiles = matchGlobs(["**/*.md"]);
+const inboundText = markdownFiles.filter((file) => publishedDocs.has(path.basename(file)) || /^(README|GUIDE|USAGE)/.test(rel(file).split("/").pop())).map((file) => readText(file)).join("\n");
+if (publishedDocs.size) {
+  for (const file of matchGlobs(["docs/*.md"])) {
+    const name = path.basename(file);
+    if (publishedDocs.has(name) || inboundText.includes(name)) continue;
+    warn("orphan-doc", "docs page is not published on the docs site and is not linked from any published page", file);
+  }
+}
+const referenceText = matchGlobs(["skills/**/*.md"]).filter((file) => !/\.md$/.test(path.basename(file)) === false).map((file) => readText(file)).join("\n");
+for (const file of matchGlobs(["skills/*/references/*.md"])) {
+  const parts = rel(file).split("/");
+  if (generated.has(parts[1])) continue;
+  const name = path.basename(file);
+  const others = referenceText.split(name).length - 1;
+  if (others === 0) warn("orphan-reference", "skill reference is not linked from any skill text", file);
+}
+
 const agentTextFiles = matchGlobs(["AGENTS.md", "skills/**/*.md", "commands/**/*.md", "docs/**/*.md", "README.md", "GUIDE.md", "USAGE.md"]);
 const agentTextBytes = agentTextFiles.reduce((sum, file) => sum + Buffer.byteLength(readText(file)), 0);
 if (agentTextBytes > (config.totalAgentTextBudgetBytes || 1600000)) fail("total-budget", "agent-facing text is " + agentTextBytes + " bytes; budget is " + (config.totalAgentTextBudgetBytes || 1600000));

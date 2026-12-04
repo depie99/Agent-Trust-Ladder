@@ -454,7 +454,6 @@ Agent instruction contracts, references, assets, and executable helpers.
 | [skills/atl-bootstrap/SKILL.md](../skills/atl-bootstrap/SKILL.md) | Authoritative agent skill contract: invocation, workflow, gates, and evidence. |
 | [skills/atl-content-quality/agents/openai.yaml](../skills/atl-content-quality/agents/openai.yaml) | openai: source/configuration for its containing feature. |
 | [skills/atl-content-quality/references/checklist.md](../skills/atl-content-quality/references/checklist.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl-content-quality/references/copy-quality.md](../skills/atl-content-quality/references/copy-quality.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl-content-quality/SKILL.md](../skills/atl-content-quality/SKILL.md) | Authoritative agent skill contract: invocation, workflow, gates, and evidence. |
 | [skills/atl-diagrams/agents/openai.yaml](../skills/atl-diagrams/agents/openai.yaml) | openai: source/configuration for its containing feature. |
 | [skills/atl-diagrams/references/format-selection.md](../skills/atl-diagrams/references/format-selection.md) | Supporting reference for its parent skill; read when that contract requires it. |
@@ -584,8 +583,6 @@ Agent instruction contracts, references, assets, and executable helpers.
 | [skills/atl/references/case-studies.md](../skills/atl/references/case-studies.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/developer-delivery.md](../skills/atl/references/developer-delivery.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/evidence-gates.md](../skills/atl/references/evidence-gates.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl/references/operational-memory.md](../skills/atl/references/operational-memory.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl/references/outcome-economics.md](../skills/atl/references/outcome-economics.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/overnight-batch.md](../skills/atl/references/overnight-batch.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/playbooks.md](../skills/atl/references/playbooks.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/project-assessment.md](../skills/atl/references/project-assessment.md) | Supporting reference for its parent skill; read when that contract requires it. |
