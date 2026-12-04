@@ -18,6 +18,8 @@
     "skills:check": "python scripts/build_mode_skills.py --check && node scripts/sync-skills.mjs",
     "skills:sync": "node scripts/sync-skills.mjs --sync",
     "skills:test": "node verification/sync_skills_test.mjs",
+    "agent-text:lint": "node scripts/agent-text-lint.mjs",
+    "agent-text:check": "node scripts/agent-text-lint.mjs && node verification/agent_text_test.mjs",
     "docs:css": "sass --no-source-map docs/scss/styles.scss docs/site.css",
     "docs:css:check": "node scripts/check-docs-css.mjs",
     "docs:diagrams": "node scripts/make-diagram-light-variants.mjs",

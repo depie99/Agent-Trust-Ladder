@@ -1,0 +1,104 @@
+[
+  {
+    "id": "agent-text",
+    "description": "Always-injected root instructions, skill contracts, command shims and the machine-readable text contract.",
+    "paths": [
+      "AGENTS.md",
+      "skills/**",
+      "commands/**",
+      "config/agent-text.json"
+    ],
+    "checks": [
+      "scripts/agent-text-lint.mjs",
+      "verification/agent_text_test.mjs"
+    ]
+  },
+  {
+    "id": "browser-control-plane",
+    "description": "Browser Control Plane UI and its HTTP server.",
+    "paths": [
+      "app.html",
+      "runtime/lib/control-plane-server.mjs",
+      "runtime/lib/control-plane.mjs",
+      "plugins/**/ui/**"
+    ],
+    "checks": [
+      "verification/control_plane_contract_test.mjs",
+      "verification/control_plane_server_test.mjs",
+      "verification/control_plane_modal_test.mjs"
+    ]
+  },
+  {
+    "id": "terminal-cli",
+    "description": "Terminal dashboard, command console and the `atl` CLI entry point.",
+    "paths": [
+      "runtime/atl-manager.mjs",
+      "runtime/lib/command-console.mjs",
+      "runtime/lib/dashboard.mjs"
+    ],
+    "checks": [
+      "verification/cli_options_test.mjs",
+      "verification/dashboard_test.mjs",
+      "verification/navigation_test.mjs"
+    ]
+  },
+  {
+    "id": "plugin-harness",
+    "description": "Bundled plugin and harness entry points (Codex, DSH, MCP manifests and their host adapters).",
+    "paths": [
+      ".codex-plugin/**",
+      ".mcp.json",
+      "plugins/**",
+      "runtime/lib/plugin-host.mjs",
+      "runtime/lib/harness-catalog.mjs"
+    ],
+    "checks": [
+      "verification/plugin_bundle_test.mjs",
+      "verification/plugin_connect_test.mjs",
+      "verification/harness_api_test.mjs"
+    ]
+  },
+  {
+    "id": "runtime-state",
+    "description": "Task state, lifecycle contract and the manager runtime consumed by every surface.",
+    "paths": [
+      "runtime/**/*.mjs",
+      "config/manager-state-contract.json"
+    ],
+    "checks": [
+      "verification/state_concurrency_test.mjs",
+      "verification/daemon_test.mjs",
+      "verification/supervisor_test.mjs",
+      "verification/lease_test.mjs"
+    ]
+  },
+  {
+    "id": "documentation",
+    "description": "Published docs site, generated references and the reference-source generators.",
+    "paths": [
+      "docs/**",
+      "README.md",
+      "GUIDE.md",
+      "USAGE.md",
+      "README.fa.md",
+      "scripts/docs-reference.mjs"
+    ],
+    "checks": [
+      "verification/docs_site_test.mjs",
+      "scripts/docs-reference.mjs"
+    ]
+  },
+  {
+    "id": "verification-suite",
+    "description": "Executable trust suite that every surface change must keep green.",
+    "paths": [
+      "verification/**",
+      "scripts/agent-text-lint.mjs"
+    ],
+    "checks": [
+      "verification/agent_text_test.mjs",
+      "scripts/agent-text-lint.mjs"
+    ]
+  }
+]
+

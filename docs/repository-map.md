@@ -45,6 +45,8 @@ Runtime and routing contracts: define policy and allowed behavior.
 
 | File | Purpose |
 |---|---|
+| [config/agent-surfaces.json](../config/agent-surfaces.json) | agent surfaces: source/configuration for its containing feature. |
+| [config/agent-text.json](../config/agent-text.json) | agent text: source/configuration for its containing feature. |
 | [config/jev.json](../config/jev.json) | jev: source/configuration for its containing feature. |
 | [config/manager-state-contract.json](../config/manager-state-contract.json) | manager state contract: source/configuration for its containing feature. |
 | [config/manager.json](../config/manager.json) | manager: source/configuration for its containing feature. |
@@ -374,6 +376,7 @@ Build, installation, validation, and maintenance programs.
 
 | File | Purpose |
 |---|---|
+| [scripts/agent-text-lint.mjs](../scripts/agent-text-lint.mjs) | Agent-text lint: turns agent-facing prose contracts into executable checks. |
 | [scripts/atl-azure-live-check.mjs](../scripts/atl-azure-live-check.mjs) | Read-only Azure Boards proof for issue #17/#20. |
 | [scripts/build_mode_skills.py](../scripts/build_mode_skills.py) | Modes live one directory below the skill root, so their relative links carry. |
 | [scripts/build-control-plane-css.mjs](../scripts/build-control-plane-css.mjs) | Build the Control Plane UI stylesheet: compile runtime/scss/control-plane.scss |
@@ -609,6 +612,7 @@ Behavior checks, formal models, and synthetic fixtures.
 
 | File | Purpose |
 |---|---|
+| [verification/agent_text_test.mjs](../verification/agent_text_test.mjs) | Executable regression check for agent text. |
 | [verification/approval_test.mjs](../verification/approval_test.mjs) | Executable regression check for approval. |
 | [verification/ask_atl_conversations_test.mjs](../verification/ask_atl_conversations_test.mjs) | Executable regression check for ask atl conversations. |
 | [verification/atl_lazy_pipeline_test.py](../verification/atl_lazy_pipeline_test.py) | atl lazy pipeline test: source/configuration for its containing feature. |
@@ -976,6 +980,7 @@ Continuous verification, Pages deployment, and package publishing.
 
 | File | Purpose |
 |---|---|
+| [.github/workflows/agent-text.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/agent-text.yml) | Dependency-free: this job installs nothing. The checks are pure Node builtins so they. |
 | [.github/workflows/data-guard.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/data-guard.yml) | data guard: source/configuration for its containing feature. |
 | [.github/workflows/deploy-pages.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/deploy-pages.yml) | deploy pages: source/configuration for its containing feature. |
 | [.github/workflows/docs-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/docs-verify.yml) | docs verify: source/configuration for its containing feature. |

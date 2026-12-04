@@ -43,6 +43,12 @@
       "keywords": ["formal verification", "invariant", "state machine", "statechart", "concurrency", "tla", "proof", "model checker"]
     },
     {
+      "name": "compact-plan",
+      "skill": "atl-lazy",
+      "worker": "rowan",
+      "keywords": ["compact plan", "low token plan", "compress plan", "short plan", "developer checklist"]
+    },
+    {
       "name": "verification-maintenance",
       "skill": "atl-maintain-verification",
       "worker": "beacon",
