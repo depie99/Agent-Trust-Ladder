@@ -164,6 +164,14 @@ async function main() {
     return report.exitCode
   }
   report.references.sha256 = (await import('node:crypto')).createHash('sha256').update(markdown).digest('hex')
+  // PREREG amendment 5: compare the contract sha dynamically; a mismatch is a hard FAIL.
+  if (report.references.sha256 !== checks.PIN.referencesSha256) {
+    report.blockedReason = 'REFERENCES.md sha256 ' + report.references.sha256 + ' != pinned ' + checks.PIN.referencesSha256
+    report.exitCode = 1
+    finalize(report, jsonFile)
+    console.error('FAIL references sha256: ' + report.blockedReason)
+    return 1
+  }
   const parsed = parseReferences(markdown)
   if (parsed.error) {
     report.blockedReason = parsed.error
@@ -238,7 +246,8 @@ async function main() {
     const evidence = []
     if (liveResult) {
       evidence.push(liveResult.evidencePath ? path.relative(evidenceDir, liveResult.evidencePath) : null)
-      if (liveResult.verdict === 'BLOCKED' && !blocked) { verdict = 'BLOCKED'; blocked = liveResult.detail }
+      if (liveResult.verdict === 'DIVERGED') { verdict = 'DIVERGED'; detail = liveResult.detail + ' · static: ' + staticResult.detail }
+      else if (liveResult.verdict === 'BLOCKED' && !blocked) { verdict = 'BLOCKED'; blocked = liveResult.detail }
       else if (liveResult.ok === true && (verdict === 'PASS' || verdict === 'ABSENT-OK')) {
         detail = 'static + live: ' + staticResult.detail + ' · live: ' + liveResult.detail
       } else if (liveResult.ok !== true) {

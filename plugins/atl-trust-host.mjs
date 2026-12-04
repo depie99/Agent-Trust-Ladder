@@ -392,7 +392,6 @@ function registerCommands(ctx, config, root, logOnce) {
   register({
     name: "gates",
     description: "List open gates",
-    input: { hint: "" },
     handler: async function (invocation) {
       const sessionId = sessionIdOf(invocation);
       try {

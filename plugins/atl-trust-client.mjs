@@ -138,11 +138,14 @@ function useSnapshot(sessionId) {
   useEffect(() => {
     let set = watchers.get(key);
     if (!set) { set = new Set(); watchers.set(key, set); }
-    set.add(force);
+    // force(n => n + 1), never force(0): a same-value state set would bail out
+    // and the surface would keep the first snapshot forever.
+    const notify = () => { force((value) => value + 1); };
+    set.add(notify);
     ensurePolling();
     void refresh(key);
     return () => {
-      set.delete(force);
+      set.delete(notify);
       stopPollingIfIdle();
     };
   }, [key]);
@@ -341,8 +344,28 @@ function EvidenceRow({ question, index, label }) {
  * @returns {object|null} React element or null (fail quiet).
  */
 function TurnTailCard(props) {
+  // Hooks FIRST and unconditionally: the card/line branches below must never
+  // change the hook order (a conditional hook throws and the host's slot
+  // boundary unmounts the whole entry).
   const snapshot = useSnapshot(props.sessionId);
+  const running = recheckRunning(snapshot);
+  const complete = isFiveOfFive(snapshot);
+  const pulse = usePassPulse(running, complete);
+  const [receiptText, setReceiptText] = useState('');
+  const tint = running || pulse;
   const turn = props.turn;
+  try {
+    const debug = globalThis.__ATL_CARD_DEBUG || (globalThis.__ATL_CARD_DEBUG = { renders: [] });
+    debug.renders.push({
+      at: Date.now(),
+      snapshot: Boolean(snapshot),
+      status: turn ? String(turn.status) : null,
+      endKind: turn && turn.end && turn.end.data && turn.end.data.reason ? String(turn.end.data.reason.kind) : null,
+      hasVerdict: snapshot ? hasVerdict(snapshot) : null,
+      surface: snapshot ? surfaceEnabled(snapshot, ['verdict']) : null,
+    });
+    if (debug.renders.length > 30) debug.renders.shift();
+  } catch { /* debug only */ }
   if (!snapshot) return null;
   if (!turn || turn.status !== 'closed') return null;
   const end = turn.end && turn.end.data ? turn.end.data : turn.end;
@@ -359,13 +382,6 @@ function TurnTailCard(props) {
   const rung = rungOf(snapshot);
   const passed = Number.isFinite(verdict.passed) ? verdict.passed : 0;
   const total = Number.isFinite(verdict.total) ? verdict.total : 5;
-  const complete = isFiveOfFive(snapshot);
-  const [receiptText, setReceiptText] = useState('');
-  const running = recheckRunning(snapshot);
-  // PREREG amendment 4: a 1.2s opacity-only pulse after a PASSING recheck, in
-  // addition to the while-running tint; no tint in any other state.
-  const pulse = usePassPulse(running, isFiveOfFive(snapshot));
-  const tint = running || pulse;
   const itemId = String(verdict.itemId);
   const title = typeof verdict.title === 'string' && verdict.title ? verdict.title : itemId;
   const sub = String(verdict.treeHash ? itemId + ' \u00B7 ' + title + ' \u00B7 ' + String(verdict.treeHash) : itemId + ' \u00B7 ' + title);

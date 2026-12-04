@@ -34,7 +34,7 @@ export const PIN = Object.freeze({
   dshCommit: '841f76d3c51966375ebed9b25512ebce4ac02079',
   dshTag: 'dsh-v0.2.3-alpha.3',
   tuiCommit: '86b83c1dd40a26f4980cebb5f2320b842fca0290',
-  referencesSha256: 'cf0bb0e0bcc6d68b3924f43a92b6e9a475883ad1aebdde1de060801d20fc72ef',
+  referencesSha256: '4f2a34fb22a060a0afbe233e17a2e49e6ce0e35928a143bfcd340db9910f4837', // PREREG amendment 5
   rows: 38,
 })
 

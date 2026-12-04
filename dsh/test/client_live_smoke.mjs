@@ -126,6 +126,98 @@ function record(row, ok, detail) {
   else failed += 1;
 }
 
+/** Dismiss the preview notice if the page shows it. */
+async function dismissPreview(page) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const cont = page.getByRole('button', { name: 'Continue' }).first();
+    if ((await cont.count()) === 0) return;
+    try { await cont.click({ timeout: 5000 }); } catch { /* retry */ }
+    await page.waitForTimeout(600);
+  }
+}
+
+/**
+ * Open a fresh Session until the composer is live. The sidebar's "New session
+ * in ATL" creates one in the registered workspace; the hero/sidebar New Session
+ * buttons are the fallbacks. Retries make the bootstrap independent of the
+ * page's restore state.
+ * @param {object} page - Playwright page.
+ * @returns {object} the first visible contenteditable composer locator.
+ */
+async function ensureComposer(page) {
+  const visible = async () => {
+    const composer = page.locator('[contenteditable="true"]').first();
+    return (await composer.count()) > 0 && (await composer.isVisible().catch(() => false));
+  };
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await visible()) return;
+    await dismissPreview(page);
+    const button = page.getByRole('button', { name: 'New session in ATL' }).first();
+    if ((await button.count()) > 0) { try { await button.click({ timeout: 5000 }); } catch { /* retry below */ } }
+    else {
+      const hero = page.getByRole('button', { name: /new session/i }).first();
+      if ((await hero.count()) > 0) { try { await hero.click({ timeout: 5000 }); } catch { /* retry below */ } }
+    }
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      await page.waitForTimeout(400);
+      if (await visible()) return;
+    }
+  }
+  throw new Error('composer never appeared');
+}
+
+/**
+ * Focus the composer through the DOM (no pointer action): the editor
+ * re-renders while a Session settles, which makes locator clicks flaky.
+ * @param {object} page - Playwright page.
+ */
+async function focusComposer(page) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const focused = await page.evaluate(() => {
+      const node = document.querySelector('[contenteditable="true"]');
+      if (!node) return false;
+      node.focus();
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      range.collapse(false);
+      if (selection) { selection.removeAllRanges(); selection.addRange(range); }
+      return document.activeElement === node;
+    }).catch(() => false);
+    if (focused) return;
+    // Fallback: a real pointer click at the editor's centre focuses it even when
+    // a programmatic focus is stolen by a remount in the same task.
+    const box = await page.locator('[contenteditable="true"]').first().boundingBox().catch(() => null);
+    if (box && box.width > 0) {
+      try { await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); } catch { /* retry */ }
+      await page.waitForTimeout(300);
+    } else {
+      await page.waitForTimeout(250);
+    }
+  }
+  throw new Error('composer never focused');
+}
+
+/**
+ * Focus the composer with retries: the editor re-renders while a Session
+ * settles, so a stored locator can go stale between resolve and click.
+ * @param {object} page - Playwright page.
+ * @returns {object} the composer locator.
+ */
+async function clickComposer(page) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const composer = page.locator('[contenteditable="true"]').first();
+    try {
+      if ((await composer.count()) === 0) { await page.waitForTimeout(500); continue; }
+      await composer.click({ force: true, timeout: 5000 });
+      return composer;
+    } catch (error) { lastError = error; await page.waitForTimeout(400); }
+  }
+  throw new Error('composer not clickable: ' + String(lastError && lastError.message ? lastError.message : lastError).slice(0, 200));
+}
+
 async function run() {
   const options = parseArgs(process.argv.slice(2));
   report.url = options.url;
@@ -142,17 +234,8 @@ async function run() {
   try {
     await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForTimeout(3500);
-    const cont = page.getByRole('button', { name: 'Continue' }).first();
-    if (await cont.count()) { await cont.click(); await page.waitForTimeout(700); }
-    // Fresh Session for a deterministic transcript.
-    const newInWorkspace = page.getByRole('button', { name: 'New session in ATL' }).first();
-    if (await newInWorkspace.count()) await newInWorkspace.click();
-    else {
-      const hero = page.getByRole('button', { name: /new session/i }).first();
-      if (await hero.count()) await hero.click();
-    }
-    const composer = page.locator('[contenteditable="true"]').first();
-    await composer.waitFor({ state: 'visible', timeout: 30000 });
+    await dismissPreview(page);
+    const composer = await ensureComposer(page);
 
     // R04: the gate chip follows the host permission pill.
     await page.waitForSelector('[data-atl="gate-chip"]', { timeout: 20000 });
@@ -169,7 +252,7 @@ async function run() {
     record('R04', /^ATL gate \u00B7 L\d$/.test(gate.text) && gate.after, gate);
 
     // R02 before any verdict: one turn, then the stopped-turn line.
-    await composer.click();
+    await focusComposer(page);
     await page.keyboard.type('Reply with OK.');
     await page.keyboard.press('Enter');
     const lineOrCard = await page.waitForFunction(() => Boolean(document.querySelector('[data-atl="card-stopped"]') || document.querySelector('[data-atl="card"]')), null, { timeout }).then((handle) => handle.jsonValue());
@@ -306,13 +389,13 @@ async function run() {
       for (const candidate of candidates) {
         if (/new session|collapse sidebar|plugins|automation|more|search|view options|add workspace|account|open right sidebar|collapse right/i.test(candidate.aria)) continue;
         const button = page.locator('button').nth(candidate.index);
-        try { await button.click(); } catch { continue; }
+        try { await button.click({ timeout: 1500, force: true }); } catch { continue; }
         await page.waitForTimeout(500);
         const state = await page.evaluate(() => ({ section: Boolean(document.querySelector('[data-atl="trust-section"]')), dot: Boolean(document.querySelector('[data-atl="panel-dot"]')) }));
         if (state.dot) {
           return { ok: true, before, after: state, aria: candidate.aria, dotText: await page.evaluate(() => (document.querySelector('[data-atl="panel-dot"]') || {}).getAttribute('aria-label') || '') };
         }
-        if (!state.section) { try { await button.click(); } catch { /* restore best effort */ } await page.waitForTimeout(300); }
+        if (!state.section) { try { await button.click({ timeout: 1500, force: true }); } catch { /* restore best effort */ } await page.waitForTimeout(300); }
       }
       return { ok: false, before, candidates: candidates.map((c) => c.aria) };
     })();
@@ -326,7 +409,7 @@ async function run() {
     record('R21', lead.dots.length > 0 && lead.dots.every((dot) => dot.hidden === '0' || dot.hidden === '1'), lead);
 
     // R23/R24: /trust renders a command row and opens the Trust tab.
-    await composer.click();
+    await focusComposer(page);
     await page.keyboard.type('/trust T-002');
     await page.waitForTimeout(500);
     await page.keyboard.press('Enter');
