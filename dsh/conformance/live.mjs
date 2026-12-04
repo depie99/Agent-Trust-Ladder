@@ -734,7 +734,170 @@ async function readSource(root, relative) {
 }
 
 /** Launch (or attach to) the pinned host, drive rows in both themes/widths, write evidence, evaluate V1-V6. */
+/* ---------------- fast live runner (P6 performance refactor) ---------------- */
+
+function cardCountOf(page) { return page.locator('[data-atl="card"]').count().catch(() => 0) }
+
+/** Open the finished-turn transcript ONCE for a variant page. */
+async function openSessionOn(page) {
+  if (await cardCountOf(page)) return 1
+  await page.waitForSelector('button[class*="_row"]', { timeout: 8000 }).catch(() => null)
+  const rows = page.locator('button[class*="_row"]')
+  const total = await rows.count().catch(() => 0)
+  for (let index = 0; index < Math.min(total, 8); index += 1) {
+    await rows.nth(index).click({ force: true, timeout: 1500 }).catch(() => null)
+    await page.waitForTimeout(600)
+    if (await cardCountOf(page)) return 1
+  }
+  for (const text of ['Reply with OK', 'OK acknowledgment', 'OK']) {
+    const element = page.getByText(text, { exact: false }).first()
+    if (await element.count().catch(() => 0)) {
+      await element.click({ force: true, timeout: 1500 }).catch(() => null)
+      await page.waitForTimeout(800)
+      if (await cardCountOf(page)) return 1
+    }
+  }
+  return await cardCountOf(page)
+}
+
+/** R22: open the slash menu for real and record what the host lists. */
+ROW_CHECKS.R22 = async ({ page, s }) => {
+  const composer = page.locator(s.composer).first()
+  if (await composer.count() === 0) return { ok: false, detail: 'no composer to open the slash menu', state: 'composer-empty' }
+  await composer.click().catch(() => null)
+  await page.keyboard.type('/')
+  await page.waitForTimeout(600)
+  const observed = await page.evaluate(() => Array.from(document.querySelectorAll('[role="option"], [role="menuitem"], [role="listbox"] li, [class*="menu"] li, [class*="Menu"] li, li')).map((node) => (node.textContent || '').trim()).filter(Boolean).slice(0, 40))
+  await page.keyboard.press('Escape').catch(() => null)
+  const joined = observed.join('\n')
+  // Host menu rows may be listed with or without the leading slash ("trust" vs "/trust").
+  const missing = ['trust', 'verify', 'gates'].filter((name) => !new RegExp('(^|[\\s/])' + name + '\\b', 'i').test(joined))
+  if (missing.length) return { ok: false, detail: 'slash menu OPENED; observed rows ' + JSON.stringify(observed.slice(0, 20)) + '; missing ' + missing.join(', ') + ' (evidence: if the host command registry also lacks them this is a product defect, not an unproven heuristic)', state: 'composer-empty' }
+  return { ok: true, detail: 'slash menu OPENED with /trust /verify /gates (observed ' + JSON.stringify(observed.slice(0, 8)) + ')', state: 'composer-empty' }
+}
+
+/**
+ * Parallel-variant live runner: launch the host ONCE, open one browser context
+ * per variant (light/dark x 1280/1440), open the session ONCE per variant, then
+ * run every selected row on that page. Emits each finished row through
+ * options.onRow for incremental JSONL evidence.
+ */
 export async function launchAndRun(options) {
+  const startedAt = Date.now()
+  const { workspace, pluginRoot, homeTemplate, evidenceDir, onRow } = options
+  const selected = options.rows || checksRowList(options)
+  const loaded = loadPlaywright()
+  if (loaded.error) throw new Error(loaded.error)
+  const selectors = await loadSelectors(options.fixtureRoot || pluginRoot)
+  await options.seed.seedScenario('fresh-4of5', { root: workspace })
+  const launched = options.host ? { url: options.host } : await launchHost({ workspace, pluginRoot, homeTemplate, cwd: workspace })
+  if (launched.error) throw new Error(launched.error)
+  console.error('[live] host ready in ' + (Date.now() - startedAt) + 'ms: ' + launched.url.replace(/token=[^&]+/, 'token=<redacted>'))
+  const browser = await loaded.playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] })
+  const allVariants = [
+    { theme: 'light', width: 1280 },
+    { theme: 'dark', width: 1280 },
+    { theme: 'light', width: 1440 },
+    { theme: 'dark', width: 1440 },
+  ]
+  const wanted = Number(process.env.ATL_CONFORMANCE_VARIANTS || 4)
+  const variants = allVariants.slice(0, Math.max(1, Math.min(4, Number.isFinite(wanted) ? wanted : 4)))
+  const pending = new Map()
+  const consoleErrors = []
+  const pageErrors = []
+  const variantTiming = []
+  const pinCheck = { ok: false, detail: 'host version not observed' }
+  try {
+    await Promise.all(variants.map(async (variant) => {
+      const variantStart = Date.now()
+      const session = await openPage(browser, launched.url, { theme: variant.theme, width: variant.width, reducedMotion: false })
+      try {
+        const cards = await openSessionOn(session.page)
+        if (!pinCheck.ok) {
+          const info = await session.page.evaluate(() => (window.__DSH_BOOT__ === undefined ? '' : JSON.stringify(window.__DSH_BOOT__))).catch(() => '')
+          const match = String(info).match(/0\.2\.3-alpha\.3/)
+          if (match) { pinCheck.ok = true; pinCheck.detail = 'live host version ' + match[0] }
+        }
+        for (const row of selected) {
+          const assessment = ROW_CHECKS[row]
+          if (!assessment) continue
+          const rowStart = Date.now()
+          let state
+          try {
+            state = await assessment({ page: session.page, s: selectors.selectors, theme: variant.theme, width: variant.width, evidenceDir })
+          } catch (error) {
+            state = { ok: false, detail: 'check crashed: ' + (error && error.message ? error.message : String(error)) }
+          }
+          const durationMs = Date.now() - rowStart
+          let shot = null
+          try { shot = await screenshot(session.page, evidenceDir, row, (state.state || 'default').replace(/[^a-z0-9-]+/gi, '-'), variant.theme, variant.width) } catch {}
+          const entry = pending.get(row) || { ok: true, verdict: 'PASS', detail: '', screenshots: [], variants: [], durationMs: 0 }
+          entry.durationMs += durationMs
+          entry.variants.push({ variant: variant.theme + '-' + variant.width, verdict: state.blocked ? 'BLOCKED' : state.diverged ? 'DIVERGED' : state.ok ? 'PASS' : 'FAIL', durationMs, cards })
+          if (shot) entry.screenshots.push(shot)
+          if (state.blocked) { entry.ok = false; entry.verdict = 'BLOCKED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.blocked }
+          else if (state.diverged && entry.verdict !== 'FAIL' && entry.verdict !== 'BLOCKED') { entry.verdict = 'DIVERGED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
+          else if (!state.ok) { entry.ok = false; entry.verdict = 'FAIL'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
+          else if (entry.ok && entry.verdict === 'PASS') { entry.detail = 'DOM assertions hold in ' + variant.theme + '/' + variant.width }
+          pending.set(row, entry)
+        }
+        const cls = await session.page.evaluate(() => window.__atlCls || 0).catch(() => 0)
+        const scroll = await session.page.evaluate(() => window.scrollY).catch(() => 0)
+        variantTiming.push({ variant: variant.theme + '-' + variant.width, cards, durationMs: Date.now() - variantStart, cls, scroll, console: session.consoleErrors.length, pageErrors: session.pageErrors.length })
+        consoleErrors.push(...session.consoleErrors)
+        pageErrors.push(...session.pageErrors)
+      } finally {
+        await session.context.close().catch(() => {})
+      }
+    }))
+  } finally {
+    await browser.close().catch(() => {})
+  }
+  let reduced = null
+  try {
+    const rmBrowser = await loaded.playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] })
+    try {
+      const session = await openPage(rmBrowser, launched.url, { theme: 'light', width: 1280, reducedMotion: true })
+      try {
+        await session.page.waitForSelector('[data-atl]', { timeout: 4000 }).catch(() => null)
+        const timings = await session.page.evaluate(() => Array.from(document.querySelectorAll('[data-atl]')).slice(0, 10).map((element) => {
+          const style = getComputedStyle(element)
+          const parse = (value) => value.split(',').map((part) => {
+            const match = part.match(/([0-9.]+)(m?s)/)
+            return match ? Number(match[1]) * (match[2] === 's' ? 1000 : 1) : 0
+          })
+          return { transition: Math.max(0, ...parse(style.transitionDuration || '0s')), animation: Math.max(0, ...parse(style.animationDuration || '0s')) }
+        }))
+        reduced = timings.every((entry) => entry.transition <= 1 && entry.animation <= 1)
+      } finally { await session.context.close().catch(() => {}) }
+    } finally { await rmBrowser.close().catch(() => {}) }
+  } catch { reduced = null }
+  if (launched.child) { try { launched.child.kill('SIGKILL') } catch {} }
+  const v1 = Math.max(0, ...variantTiming.map((entry) => entry.cls || 0))
+  const v2 = variantTiming.filter((entry) => (entry.scroll || 0) > 1).length
+  const visualResults = [
+    { criterion: 'V1', verdict: v1 <= 0.01 ? 'PASS' : 'FAIL', detail: 'max CLS ' + v1.toFixed(4) + ' across ' + variantTiming.length + ' variants (<=0.01)' },
+    { criterion: 'V2', verdict: v2 === 0 ? 'PASS' : 'FAIL', detail: 'scroll jumps observed: ' + v2 },
+    { criterion: 'V3', verdict: reduced === null ? 'BLOCKED' : reduced ? 'PASS' : 'FAIL', detail: reduced === null ? 'reduced-motion probe did not run' : 'ATL transitions/animations <=1ms under prefers-reduced-motion: reduce' },
+    { criterion: 'V4', verdict: consoleErrors.length === 0 && pageErrors.length === 0 ? 'PASS' : 'FAIL', detail: consoleErrors.length + ' console errors, ' + pageErrors.length + ' page errors (rows do not inherit these)' },
+    { criterion: 'V5', verdict: variants.some((variant) => variant.theme === 'light') && variants.some((variant) => variant.theme === 'dark') ? 'PASS' : 'BLOCKED', detail: 'variants run: ' + variantTiming.map((entry) => entry.variant).join(', ') },
+    { criterion: 'V6', verdict: variants.some((variant) => variant.width === 1280) && variants.some((variant) => variant.width === 1440) ? 'PASS' : 'BLOCKED', detail: 'viewports run: ' + variantTiming.map((entry) => entry.variant).join(', ') },
+  ]
+  try {
+    fs.mkdirSync(evidenceDir, { recursive: true })
+    fs.writeFileSync(path.join(evidenceDir, 'console.json'), JSON.stringify({ consoleErrors: [...new Set(consoleErrors)], pageErrors: [...new Set(pageErrors)] }, null, 2) + '\n')
+  } catch {}
+  if (onRow) for (const row of selected) { const entry = pending.get(row); if (entry) onRow(row, entry) }
+  const timing = { variantCount: variants.length, totalMs: Date.now() - startedAt, variants: variantTiming }
+  return { rows: pending, visual: visualResults, pinCheck, timing }
+}
+
+function checksRowList(options) {
+  if (options.checks && Array.isArray(options.checks.REGISTRY)) return options.checks.REGISTRY.map((entry) => entry.row)
+  return []
+}
+
+async function launchAndRunLegacy(options) {
   const { workspace, pluginRoot, homeTemplate, evidenceDir, rows: selected } = options
   const loaded = loadPlaywright()
   if (loaded.error) throw new Error(loaded.error)
