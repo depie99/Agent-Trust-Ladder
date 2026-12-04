@@ -219,7 +219,6 @@ function sendHtml(res, root, assetRoot = path.dirname(CONTROL_PLANE_FILE), embed
   bodyText = replaceExactlyOnce(bodyText, '<strong data-ws-name>agent-trust-ladder</strong>', `<strong data-ws-name>${escapeText(path.basename(root))}</strong>`, 'workspace name');
   bodyText = replaceExactlyOnce(bodyText, '<div class="muted tiny" data-ws-root>local project</div>', `<div class="muted tiny" data-ws-root>${escapeText(root)}</div>`, 'workspace root');
   bodyText = replaceExactlyOnce(bodyText, '<span data-live-label>Starting the local Control Plane…</span>', `<span data-live-label>Live - connected to ${escapeText(path.basename(root))}</span>`, 'live label');
-  bodyText = replaceExactlyOnce(bodyText, '<span class="pill hotkey" data-mode-pill>LOCAL</span>', '<span class="pill hotkey" data-mode-pill>LIVE</span>', 'mode pill');
   if (embedded) bodyText = replaceRegexExactlyOnce(bodyText, /<div class="cliDock">[\s\S]*?<\/div>/, '', 'duplicate plugin console');
   const projectKey = crypto.createHash("sha256").update(canonicalRoot(root)).digest("hex").slice(0, 16);
   bodyText = replaceExactlyOnce(bodyText, '<html lang="en"', `<html lang="en" data-atl-project-key="${projectKey}"${embedded ? ' data-atl-context="plugin"' : ''}`, 'HTML root');
