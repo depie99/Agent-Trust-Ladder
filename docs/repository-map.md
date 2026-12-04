@@ -150,7 +150,6 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/docs-refresh-verification.md](../docs/docs-refresh-verification.md) | Documentation verification record. |
 | [docs/documentation.html](../docs/documentation.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/documentation.md](../docs/documentation.md) | Documentation workflow. |
-| [docs/e2e-issues.md](../docs/e2e-issues.md) | Full E2E issue log. |
 | [docs/execution-reports.html](../docs/execution-reports.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/execution-reports.md](../docs/execution-reports.md) | Execution & resources report. |
 | [docs/favicon.svg](../docs/favicon.svg) | Visual source or retained historical capture; see the diagram library. |
@@ -159,12 +158,10 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/guides.html](../docs/guides.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/guides.md](../docs/guides.md) | Feature and how-to map. |
 | [docs/index.html](../docs/index.html) | Generated public route; edit its Markdown source in docs/site.json. |
-| [docs/issue-intake-overnight-e2e.md](../docs/issue-intake-overnight-e2e.md) | Issue intake and overnight delivery: end-to-end scenario. |
 | [docs/issue-sources.html](../docs/issue-sources.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/issue-sources.md](../docs/issue-sources.md) | Issue sources. |
 | [docs/jev.html](../docs/jev.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/jev.md](../docs/jev.md) | Jev smart routing in ATL. |
-| [docs/linkedin-launch-post.md](../docs/linkedin-launch-post.md) | LinkedIn launch post. |
 | [docs/mermaid-loader.js](../docs/mermaid-loader.js) | Local, pinned Mermaid bundle; diagrams never require a CDN. |
 | [docs/mock-system-e2e-2026-10-29.md](../docs/mock-system-e2e-2026-10-29.md) | ATL issue-to-delivery verification — October 29, 2026. |
 | [docs/model-routing.html](../docs/model-routing.html) | Generated public route; edit its Markdown source in docs/site.json. |
@@ -228,7 +225,6 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/team.md](../docs/team.md) | Agent team. |
 | [docs/troubleshooting.html](../docs/troubleshooting.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/troubleshooting.md](../docs/troubleshooting.md) | Troubleshooting. |
-| [docs/web-control-plane-brief.md](../docs/web-control-plane-brief.md) | ATL Control Plane documentation brief. |
 
 ## runtime
 
@@ -876,6 +872,10 @@ Reviewed improvement proposals, source material, and catalog.
 | [research/briefs/2026-11-04-atl-phase-23-deferral.md](../research/briefs/2026-11-04-atl-phase-23-deferral.md) | Phase 23 decision record — no extension is selected yet. |
 | [research/index.json](../research/index.json) | index: source/configuration for its containing feature. |
 | [research/README.md](../research/README.md) | ATL Research — the engineering-intelligence store. |
+| [research/records/archive/e2e-issues.md](../research/records/archive/e2e-issues.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/issue-intake-overnight-e2e.md](../research/records/archive/issue-intake-overnight-e2e.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/linkedin-launch-post.md](../research/records/archive/linkedin-launch-post.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/web-control-plane-brief.md](../research/records/archive/web-control-plane-brief.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0001.md](../research/records/R-0001.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0002.md](../research/records/R-0002.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0003.md](../research/records/R-0003.md) | Dated research decision; preserve its provenance and status. |
