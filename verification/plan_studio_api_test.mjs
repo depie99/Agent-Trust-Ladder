@@ -121,6 +121,25 @@ try {
   assert.equal(removed.body.defaultProvider, null, "removing the default clears the project pointer");
   const badProviderAction = await post("/api/providers", { action: "nonsense" });
   assert.equal(badProviderAction.status, 400, "unknown provider actions are refused");
+  const badWireAdd = await post("/api/providers", {
+    action: "add", id: "badwire", worker: "codex", protocol: "openai",
+    base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-5",
+  });
+  assert.equal(badWireAdd.status, 400, "wire-incompatible provider add is refused before saving");
+  assert.match(badWireAdd.body.error, /responses/i, "wire refusal names the expected wire");
+  const invalidWireAdd = await post("/api/providers", {
+    action: "add", id: "boguswire", worker: "openai-http", protocol: "openai", wire: "bogus",
+    base_url: "https://relay.example.test/v1", model: "m-1",
+  });
+  assert.equal(invalidWireAdd.status, 400, "unknown wire value is refused before saving");
+  assert.match(invalidWireAdd.body.error, /wire "bogus"/i);
+  const explicitResponsesAdd = await post("/api/providers", {
+    action: "add", id: "resp-gw", worker: "codex", protocol: "openai", wire: "responses",
+    base_url: "https://relay.example.test/v1", model: "gpt-5.6",
+  });
+  assert.equal(explicitResponsesAdd.status, 200, "explicit wire=responses allows a custom Responses gateway");
+  assert.equal(explicitResponsesAdd.body.providers.find((provider) => provider.id === "resp-gw").wire, "responses");
+  await post("/api/providers", { action: "remove", id: "resp-gw" });
 
   const missingProvider = await post("/api/plan/generate", { intent: "build it", confirm: true });
   assert.equal(missingProvider.status, 400, "model generation without a provider is refused");

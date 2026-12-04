@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { buildInvocation } from "../runtime/lib/worker.mjs";
 import { discoverProvider, providerForRole, providerNames, providerProfile, providerSpec } from "../runtime/lib/providers.mjs";
-import { PROVIDER_TEMPLATES, providerChoices, requireReadyProvider, stageCodexHome, upsertProvider, wireMismatches } from "../runtime/lib/userProviders.mjs";
+import { PROVIDER_TEMPLATES, providerChoices, requireReadyProvider, stageCodexHome, upsertProvider, validateProviderEntry, wireMismatches } from "../runtime/lib/userProviders.mjs";
 
 assert.deepEqual(
   PROVIDER_TEMPLATES.filter((template) => ["openai", "gemini", "zai", "anthropic", "custom"].includes(template.id)).map((template) => template.id),
@@ -56,6 +56,71 @@ const claudeMismatch = wireMismatches("claude", "https://api.z.ai/api/coding/paa
 assert.equal(claudeMismatch.length, 1, "claude worker on an OpenAI chat endpoint is flagged");
 assert.deepEqual(wireMismatches("codex", "https://api.openai.com/v1"), [], "codex on a Responses-capable endpoint is clean");
 assert.deepEqual(wireMismatches("claude", "https://api.z.ai/api/anthropic"), [], "claude on the Anthropic endpoint is clean");
+assert.deepEqual(wireMismatches("claude", "https://api.anthropic.com"), [], "claude on native api.anthropic.com is clean");
+
+// Explicit wire + expanded endpoint matrix (issue #1 wire readiness coverage).
+for (const url of [
+  "https://openrouter.ai/api/v1",
+  "https://api.deepseek.com/v1",
+  "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "https://myres.openai.azure.com/openai/deployments/gpt-4o",
+  "https://api.anthropic.com",
+  "http://localhost:11434/v1",
+  "https://relay.example.com/v1",
+]) {
+  const issues = wireMismatches("codex", url);
+  assert.ok(issues.length >= 1, `codex must flag incompatible or unverified wire endpoint ${url}`);
+  assert.ok(issues.some((msg) => /responses/i.test(msg)), `codex mismatch for ${url} names expected wire (responses)`);
+}
+for (const url of [
+  "https://api.openai.com/v1",
+  "https://openrouter.ai/api/v1",
+  "https://api.deepseek.com/v1",
+  "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "https://myres.openai.azure.com/openai/deployments/gpt-4o",
+  "http://localhost:11434/v1",
+  "https://relay.example.com/v1",
+]) {
+  const issues = wireMismatches("claude", url);
+  assert.ok(issues.length >= 1, `claude must flag OpenAI endpoint ${url}`);
+  assert.ok(issues.some((msg) => /anthropic/i.test(msg)), `claude mismatch for ${url} names expected wire (anthropic)`);
+}
+// Explicit wire/protocol declarations catch mismatches even on known/custom URLs and unlock custom gateways.
+assert.ok(wireMismatches("codex", "https://api.openai.com/v1", { wire: "chat-completions" }).some((msg) => /responses/i.test(msg)), "explicit chat-completions wire mismatches codex even on api.openai.com/v1");
+assert.ok(wireMismatches("claude", "https://custom.example.com/gw", { protocol: "openai" }).some((msg) => /anthropic/i.test(msg)), "explicit protocol=openai mismatches claude");
+assert.ok(wireMismatches("codex", "https://custom.example.com/gw", { protocol: "anthropic" }).some((msg) => /responses/i.test(msg)), "explicit protocol=anthropic mismatches codex");
+assert.ok(wireMismatches("openai-http", "https://api.anthropic.com", { protocol: "openai" }).some((msg) => /chat-completions/i.test(msg)), "openai-http rejects Anthropic endpoints");
+assert.deepEqual(wireMismatches("codex", "https://relay.example.com/v1", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses allows a custom Responses-capable /v1 gateway");
+assert.deepEqual(wireMismatches("claude", "https://relay.example.com/v1", { protocol: "anthropic", wire: "anthropic" }), [], "explicit wire=anthropic allows a custom Anthropic /v1 gateway");
+assert.deepEqual(wireMismatches("claude", "https://openrouter.ai/api/v1", { protocol: "anthropic", wire: "anthropic" }), [], "explicit wire=anthropic unlocks multi-wire gateways like OpenRouter for claude");
+assert.deepEqual(wireMismatches("codex", "https://myres.openai.azure.com/openai/deployments/gpt-5", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses unlocks Azure deployments when configured for Responses");
+assert.deepEqual(wireMismatches("codex", "http://localhost:11434/v1", { protocol: "openai", wire: "responses" }), [], "explicit wire=responses unlocks Responses-capable Ollama builds");
+assert.ok(wireMismatches("codex", "https://api.z.ai/api/anthropic", { protocol: "openai", wire: "responses" }).length >= 1, "definitive Anthropic paths stay blocked for codex even with explicit wire=responses");
+assert.ok(wireMismatches("codex", "https://api.openai.com/v1/chat/completions", { protocol: "openai", wire: "responses" }).length >= 1, "literal chat/completions URLs stay blocked for codex even with explicit wire=responses");
+assert.ok(wireMismatches("claude", "https://api.openai.com/v1", { protocol: "anthropic", wire: "anthropic" }).length >= 1, "native api.openai.com stays blocked for claude even with explicit wire=anthropic");
+for (const chatUrl of [
+  "https://openrouter.ai/api/v1",
+  "https://api.deepseek.com/v1",
+  "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "https://myres.openai.azure.com/openai/deployments/gpt-4o",
+  "http://localhost:11434/v1",
+]) {
+  assert.deepEqual(
+    validateProviderEntry({ id: "relay", worker: "openai-http", protocol: "openai", wire: "chat-completions", base_url: chatUrl, api_key: "sk-test", model: "m-1" }),
+    [],
+    `openai-http validates cleanly against chat-completions endpoint ${chatUrl}`,
+  );
+}
+assert.ok(
+  validateProviderEntry({ id: "bad-wire", worker: "openai-http", protocol: "openai", wire: "bogus", base_url: "https://relay.example.com/v1", api_key: "sk-test", model: "m-1" })
+    .some((msg) => /wire "bogus"/.test(msg)),
+  "unknown wire values fail validation",
+);
+for (const chatTemplateId of ["gemini", "openrouter"]) {
+  const tpl = PROVIDER_TEMPLATES.find((template) => template.id === chatTemplateId);
+  assert.equal(tpl.worker, "openai-http", `${chatTemplateId} template defaults to openai-http instead of Responses-only codex`);
+  assert.equal(tpl.wire, "chat-completions", `${chatTemplateId} template declares chat-completions wire`);
+}
 
 // The staged codex home must declare the only wire current codex accepts.
 const stagedHome = stageCodexHome({ id: "atl-wire-probe", label: "probe", worker: "codex", base_url: "https://api.openai.com/v1", api_key: "k", model: "gpt-5.6" });
