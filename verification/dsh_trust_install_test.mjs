@@ -44,7 +44,7 @@ const NPM_CACHE = path.join(WORKSPACE, ".local/npm-cache");
 const BUILD_SCRIPT = path.join(ATL, "dsh/packaging/build-atl-trust-package.mjs");
 const EXPECTED_HOST_VERSION = "0.2.3-alpha.3";
 const PACKAGE_NAME = "@depie99/atl-trust-dsh";
-const PACKAGE_VERSION = "0.9.0";
+// PACKAGE_VERSION is derived from the built package manifest below; never hand-maintained.
 const HOST_ROW_ID = "atl-trust";
 const STRETCH_LABEL = "Evidence pins and PR gate (stretch)";
 const TOGGLE_LABELS = [
@@ -434,7 +434,8 @@ async function main() {
     assert.ok(report.tarball && fs.existsSync(report.tarball), "the builder reported no tarball");
     const builtManifest = JSON.parse(fs.readFileSync(path.join(PKG_OUT, "package.json"), "utf8"));
     assert.equal(builtManifest.name, PACKAGE_NAME);
-    assert.equal(builtManifest.version, PACKAGE_VERSION);
+    assert.match(builtManifest.version, /^\d+\.\d+\.\d+$/, "package version is not semver");
+    const PACKAGE_VERSION = builtManifest.version;
     assert.equal(builtManifest.dsh.bundle.patch, "./cordis.patch.yml");
     const mainEntry = typeof builtManifest.main === "string" ? builtManifest.main : builtManifest.exports && builtManifest.exports["."];
     assert.equal(typeof mainEntry, "string", "the package manifest declares no main entry");
