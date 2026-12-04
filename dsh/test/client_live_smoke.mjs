@@ -237,19 +237,9 @@ async function run() {
     await dismissPreview(page);
     const composer = await ensureComposer(page);
 
-    // R04: the gate chip follows the host permission pill.
+    // R04: the gate chip follows the host permission pill (recorded after the
+    // evidence seed below, once the rung projection is L2).
     await page.waitForSelector('[data-atl="gate-chip"]', { timeout: 20000 });
-    const gate = await page.evaluate(() => {
-      const chip = document.querySelector('[data-atl="gate-chip"]');
-      const permission = document.querySelector('button[aria-label^="Access mode"], button[aria-label*="permission"], [aria-label^="Access mode"]');
-      const position = permission && permission.compareDocumentPosition(chip);
-      return {
-        text: (chip.textContent || '').trim(),
-        after: Boolean(position && (position & Node.DOCUMENT_POSITION_FOLLOWING)),
-        permissionPresent: Boolean(permission),
-      };
-    });
-    record('R04', /^ATL gate \u00B7 L\d$/.test(gate.text) && gate.after, gate);
 
     // R02 before any verdict: one turn, then the stopped-turn line.
     await focusComposer(page);
@@ -259,13 +249,14 @@ async function run() {
     const sawLine = await page.evaluate(() => Boolean(document.querySelector('[data-atl="card-stopped"]')));
     const lineText = await page.evaluate(() => { const n = document.querySelector('[data-atl="card-stopped"]'); return n ? (n.textContent || '').trim() : null; });
     const actionRowClean = await page.evaluate(() => {
+      // The host action row is the element holding the Copy/Branch controls; it
+      // must carry no ATL-rendered node (R02).
       const copy = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '') === 'Copy');
       if (!copy) return true;
-      let node = copy;
-      for (let i = 0; i < 8 && node; i += 1) { if (node.querySelector && node.querySelector('[data-atl]')) return false; node = node.parentElement; }
-      return true;
+      const row = copy.parentElement;
+      return Boolean(row) && row.querySelectorAll('[data-atl]').length === 0;
     });
-    record('R02', sawLine && lineText === 'A No changes \u00B7 nothing to verify' ? true : sawLine && lineText.includes('No changes \u00B7 nothing to verify') && actionRowClean, { sawLine, lineText, actionRowClean });
+    record('R02', sawLine && String(lineText || '').includes('No changes \u00B7 nothing to verify') && actionRowClean, { sawLine, lineText, actionRowClean });
 
     // Seed the 4/5 stale verdict, then assert the card.
     await seedStaleEvidence(options.root);
@@ -283,11 +274,32 @@ async function run() {
         summary,
         rows: rows.length,
         questions,
-        beforeActionRow: Boolean(position && (position & Node.DOCUMENT_POSITION_FOLLOWING)),
+        beforeActionRow: (() => {
+    if (!copy || !card) return false;
+    const actionRow = copy.parentElement;
+    const cardNode = card;
+    if (!actionRow) return false;
+    let ancestor = actionRow;
+    for (let i = 0; i < 12 && ancestor; i += 1) {
+      if (ancestor.contains(cardNode)) {
+        const children = [...ancestor.children];
+        return children.indexOf(cardNode) >= 0 ? children.indexOf(cardNode) < children.indexOf(actionRow) : false;
+      }
+      ancestor = ancestor.parentElement;
+    }
+    return Boolean(position && (position & Node.DOCUMENT_POSITION_FOLLOWING));
+  })(),
         meterBars: document.querySelectorAll('[data-atl="meter-bar"]').length,
       };
     });
     record('R01', card.present && card.rows === 5 && JSON.stringify(card.questions) === JSON.stringify(EVIDENCE_QUESTIONS) && card.beforeActionRow && card.meterBars === 5, card);
+    const gate = await page.evaluate(() => {
+      const chip = document.querySelector('[data-atl="gate-chip"]');
+      const permission = document.querySelector('[aria-label^="Access mode"]');
+      const position = permission && chip ? permission.compareDocumentPosition(chip) : 0;
+      return { text: chip ? (chip.textContent || '').trim() : null, after: Boolean(position && (position & Node.DOCUMENT_POSITION_FOLLOWING)), permissionPresent: Boolean(permission) };
+    });
+    record('R04', /^ATL gate \u00B7 L[0-7]$/.test(String(gate.text || '')) && gate.after, gate);
 
     // R03: receipt + recheck controls; open the receipt detail through the route.
     const receiptOpen = await (async () => {
@@ -382,22 +394,31 @@ async function run() {
 
     // R17: hide the panel; the indicator mark appears (and only then).
     const indicator = await (async () => {
-      const candidates = await page.evaluate(() => [...document.querySelectorAll('button')]
-        .filter((button) => button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().y < 130)
-        .map((button, index) => ({ index, aria: button.getAttribute('aria-label') || '' })));
-      const before = await page.evaluate(() => Boolean(document.querySelector('[data-atl="panel-dot"]')));
-      for (const candidate of candidates) {
-        if (/new session|collapse sidebar|plugins|automation|more|search|view options|add workspace|account|open right sidebar|collapse right/i.test(candidate.aria)) continue;
-        const button = page.locator('button').nth(candidate.index);
-        try { await button.click({ timeout: 1500, force: true }); } catch { continue; }
-        await page.waitForTimeout(500);
-        const state = await page.evaluate(() => ({ section: Boolean(document.querySelector('[data-atl="trust-section"]')), dot: Boolean(document.querySelector('[data-atl="panel-dot"]')) }));
-        if (state.dot) {
-          return { ok: true, before, after: state, aria: candidate.aria, dotText: await page.evaluate(() => (document.querySelector('[data-atl="panel-dot"]') || {}).getAttribute('aria-label') || '') };
-        }
-        if (!state.section) { try { await button.click({ timeout: 1500, force: true }); } catch { /* restore best effort */ } await page.waitForTimeout(300); }
+      // The Session panel toggle mirrors the panel state on `aria-pressed`
+      // (SPEC-APP 1.9); no private DOM discovery is needed.
+      const pressed = page.locator('button[aria-pressed]');
+      const count = await pressed.count();
+      if (count === 0) return { ok: false, reason: 'no aria-pressed panel toggle' };
+      let index = 0;
+      const labels = [];
+      for (let i = 0; i < count; i += 1) {
+        const label = (await pressed.nth(i).getAttribute('aria-label')) || '';
+        labels.push(label);
+        if (/panel|detail|session/i.test(label)) index = i;
       }
-      return { ok: false, before, candidates: candidates.map((c) => c.aria) };
+      const toggle = pressed.nth(index);
+      const before = await page.evaluate(() => Boolean(document.querySelector('[data-atl="panel-dot"]')));
+      await toggle.click({ timeout: 5000 });
+      await page.waitForTimeout(600);
+      const after = await page.evaluate(() => ({
+        section: Boolean(document.querySelector('[data-atl="trust-section"]')),
+        dot: Boolean(document.querySelector('[data-atl="panel-dot"]')),
+        dotText: (document.querySelector('[data-atl="panel-dot"]') || {}).getAttribute ? (document.querySelector('[data-atl="panel-dot"]').getAttribute('aria-label') || '') : null,
+      }));
+      // Restore the panel so later rows keep their seats.
+      try { await toggle.click({ timeout: 5000 }); } catch { /* best effort */ }
+      await page.waitForTimeout(400);
+      return { ok: after.dot && !before, before, after, labels };
     })();
     record('R17', indicator.ok, indicator);
 
@@ -426,16 +447,23 @@ async function run() {
       const node = document.querySelector('[data-atl="command-view"]');
       return { present: Boolean(node), text: node ? (node.innerText || '').slice(0, 200) : null };
     });
-    record('R23', command.present && /commandview/.test(command.text || ''), command);
+    const commandAttr = await page.evaluate(() => { const node = document.querySelector('[data-atl="command-view"]'); return node ? node.getAttribute('data-command') : null; });
+    record('R23', command.present && commandAttr === 'trust' && /commandview/.test(command.text || ''), { ...command, commandAttr });
     record('R24', tab.present && tab.ladderRows > 0, tab);
 
     // R25: the plugin's config page renders the card, sheet and five toggles.
-    await page.getByRole('button', { name: /^Plugins$/ }).first().click();
-    await page.waitForTimeout(2500);
+    // The Trust tab may be an overlay with a scrim on this viewport; close it so
+    // the Plugins nav is clickable, then proceed.
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: /^Plugins$/ }).first().click({ timeout: 10000 });
+    await page.waitForTimeout(2000);
     const cardSelector = '[data-plugin-package="@depie99/atl-trust-dsh"]';
-    await page.waitForSelector(cardSelector, { timeout: 20000 });
-    await page.locator(cardSelector).first().click();
-    await page.waitForTimeout(2500);
+    await page.waitForSelector(cardSelector, { timeout: 10000 });
+    await page.locator(cardSelector).first().click({ timeout: 10000 });
+    await page.waitForTimeout(2000);
     const pluginConfig = await page.evaluate(() => {
       const toggleRows = [...document.querySelectorAll('[data-atl="settings-toggle"]')];
       const controls = toggleRows.map((row) => (row.querySelector('[data-atl="settings-toggle-control"]') || {}).getAttribute ? ({ key: row.getAttribute('data-key'), checked: row.querySelector('[data-atl="settings-toggle-control"]').getAttribute('aria-checked') }) : null);
@@ -478,6 +506,13 @@ async function run() {
 }
 
 run().catch((error) => {
-  console.error('p3 live smoke failed: ' + (error && error.message ? error.message : String(error)));
+  report.failed = failed;
+  report.passed = passed;
+  report.error = String(error && error.message ? error.message : error).slice(0, 600);
+  try {
+    fs.mkdirSync(path.join(workspaceRoot, '.local/scratch/p3-evidence'), { recursive: true });
+    fs.writeFileSync(path.join(workspaceRoot, '.local/scratch/p3-evidence/p3-live-smoke-partial.json'), JSON.stringify(report, null, 2) + '\n');
+  } catch { /* best effort */ }
+  console.error('p3 live smoke failed: ' + report.error);
   process.exitCode = 1;
 });

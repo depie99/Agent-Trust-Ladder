@@ -27,7 +27,7 @@ const TRUST_TAB_KIND = 'atl-trust';
 /** Session-panel section identity (R15-R18). */
 const SECTION_ID = 'atl-trust';
 /** Poll interval for the single snapshot route. */
-const POLL_MS = 2000;
+const POLL_MS = 1000;
 
 /**
  * Amendment 3 (lead, 2026-12-04): the five evidence questions, in order.
@@ -169,7 +169,14 @@ async function postAction(body) {
       body: JSON.stringify(body),
     });
     if (!response.ok) return null;
-    return await response.json();
+    const body = await response.json();
+    // Fetch the resulting snapshot immediately (twice: the job's own first
+    // progress tick may land after this response) so the strip/toggle reacts
+    // without waiting a full poll interval.
+    for (const delay of [250, 900]) {
+      setTimeout(() => { for (const key of watchers.keys()) void refresh(key); }, delay);
+    }
+    return body;
   } catch {
     return null;
   }
@@ -354,18 +361,6 @@ function TurnTailCard(props) {
   const [receiptText, setReceiptText] = useState('');
   const tint = running || pulse;
   const turn = props.turn;
-  try {
-    const debug = globalThis.__ATL_CARD_DEBUG || (globalThis.__ATL_CARD_DEBUG = { renders: [] });
-    debug.renders.push({
-      at: Date.now(),
-      snapshot: Boolean(snapshot),
-      status: turn ? String(turn.status) : null,
-      endKind: turn && turn.end && turn.end.data && turn.end.data.reason ? String(turn.end.data.reason.kind) : null,
-      hasVerdict: snapshot ? hasVerdict(snapshot) : null,
-      surface: snapshot ? surfaceEnabled(snapshot, ['verdict']) : null,
-    });
-    if (debug.renders.length > 30) debug.renders.shift();
-  } catch { /* debug only */ }
   if (!snapshot) return null;
   if (!turn || turn.status !== 'closed') return null;
   const end = turn.end && turn.end.data ? turn.end.data : turn.end;
