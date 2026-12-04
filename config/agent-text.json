@@ -1,8 +1,8 @@
 {
   "$comment": "Machine-readable contract for agent-facing text. Edit budgets/allowlists here; run `npm run agent-text:check`.",
   "rootInstructions": "AGENTS.md",
-  "rootBudgetBytes": 1200,
-  "rootMaxLines": 30,
+  "rootBudgetBytes": 600,
+  "rootMaxLines": 10,
   "skillBudgetBytes": 20000,
   "skillDescriptionMaxChars": 520,
   "skillDescriptionMinChars": 40,
