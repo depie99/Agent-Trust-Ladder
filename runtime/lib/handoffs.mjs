@@ -57,7 +57,8 @@ export function snapshot(root, workspace, { storeBlobs = true } = {}) {
       fs.writeFileSync(temporary, bytes); fs.renameSync(temporary, blob);
     }
     files[name] = digest;
-    modes[name] = process.platform === "win32" ? trackedModes[name] || "100644" : fs.statSync(file).mode & 0o111 ? "100755" : "100644";
+    // A git symlink that a checkout materializes as a plain file must keep index mode 120000 on every platform; ordinary files keep the existing platform behavior.
+    modes[name] = trackedModes[name] === "120000" ? "120000" : process.platform === "win32" ? trackedModes[name] || "100644" : fs.statSync(file).mode & 0o111 ? "100755" : "100644";
   }
   return { revision: deliveryContentRevision(files, modes), files, modes };
 }
