@@ -218,7 +218,7 @@ function findPluginPackage(root, workspace) {
 }
 
 /** Prepare a scratch DSH_HOME with the ATL plugin installed into the web profile. */
-async function prepareHome({ workspace, pluginRoot, homeTemplate }) {
+async function prepareHome({ workspace, pluginRoot, homeTemplate, pluginConfig }) {
   const scratch = path.join(workspace, '.local', 'scratch', 'conformance', 'live-' + process.pid + '-' + Date.now())
   const home = path.join(scratch, 'dsh-home')
   if (!fs.existsSync(homeTemplate)) return { error: 'DSH_HOME template missing: ' + homeTemplate }
@@ -248,6 +248,19 @@ async function prepareHome({ workspace, pluginRoot, homeTemplate }) {
   profilePackage.dsh.profile = profilePackage.dsh.profile || {}
   profilePackage.dsh.profile.bundles = Array.from(new Set([...(profilePackage.dsh.profile.bundles || []), installedName]))
   fs.writeFileSync(profilePath, JSON.stringify(profilePackage, null, 2) + '\n')
+  // Per-variant ledger root: the profile patch layer overrides the installed
+  // bundle row's config, so each variant host reads its own .trust while the
+  // host cwd (and therefore the real finished-turn session fixture) stays the
+  // workspace. This is the public loader patch mechanism, not a private hook.
+  if (pluginConfig && typeof pluginConfig === 'object') {
+    const rows = Object.entries(pluginConfig).map(([key, value]) => '    ' + key + ': ' + JSON.stringify(value)).join('\n')
+    const patchPath = path.join(profile, 'cordis.patch.yml')
+    // APPEND, never replace: the template patch carries host settings (notably
+    // welcomeNoticeVersion) that keep first-run dialogs out of a run. Replacing
+    // it silently re-enables the "Preview Notice" modal.
+    const existingPatch = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, 'utf8') : ''
+    fs.writeFileSync(patchPath, existingPatch.replace(/\s*$/, '\n') + '# ATL conformance: per-variant ledger root (appended)\n- id: atl-trust\n  config:\n' + rows + '\n')
+  }
   return { home, scratch, installedName }
 }
 
@@ -256,8 +269,8 @@ function alpha3Bin(workspace) {
 }
 
 /** Launch the pinned web host and return its tokenised URL. */
-export async function launchHost({ workspace, pluginRoot, homeTemplate, cwd }) {
-  const prepared = await prepareHome({ workspace, pluginRoot, homeTemplate })
+export async function launchHost({ workspace, pluginRoot, homeTemplate, cwd, pluginConfig }) {
+  const prepared = await prepareHome({ workspace, pluginRoot, homeTemplate, pluginConfig })
   if (prepared.error) return { error: prepared.error }
   const bin = alpha3Bin(workspace)
   if (!fs.existsSync(bin)) return { error: 'pinned alpha.3 dsh binary missing: ' + bin }
@@ -329,6 +342,25 @@ async function openPage(browser, url, { width, theme, reducedMotion }) {
   await page.addInitScript(CLS_OBSERVER)
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT_MS })
   // Best-effort open of a session: turnTail (R01/R02/R03) only exists inside an
+  // HARNESS-MODAL: a visible host dialog at load means the page is not in a
+  // drivable state. NEVER click it away; record it and let the runner fail the
+  // rows as HARNESS-MODAL with screenshots. (Root cause when this appears: the
+  // copied profile patch lost welcomeNoticeVersion, which the template carries.)
+  let modal = null
+  try {
+    await page.waitForTimeout(1500)
+    modal = await page.evaluate(() => {
+      const visible = (element) => {
+        const style = getComputedStyle(element)
+        const box = element.getBoundingClientRect()
+        return style.visibility !== 'hidden' && style.display !== 'none' && box.width > 0 && box.height > 0
+      }
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).filter(visible)
+      if (!dialogs.length) return null
+      return dialogs[0].innerText.trim().split('\n').slice(0, 3).join(' / ').slice(0, 160)
+    })
+    if (modal) console.error('[live] HARNESS-MODAL visible dialog after load: ' + modal)
+  } catch { modal = null }
   // open session transcript. Try a /s/<id> route link, then a session row.
   try {
     const route = await page.evaluate(() => {
@@ -379,7 +411,7 @@ async function openPage(browser, url, { width, theme, reducedMotion }) {
       console.error('[live] diag ' + JSON.stringify(diag))
     }
   } catch { /* stays on the base page; row checks report what they see */ }
-  return { context, page, consoleErrors, pageErrors }
+  return { context, page, consoleErrors, pageErrors, modal }
 }
 
 async function hostVersion(page) {
@@ -505,10 +537,12 @@ const ROW_CHECKS = {
     return { ok: true, detail: 'no #altin / typed-alternative field in the live DOM', state: 'approval' }
   },
   R15: async ({ page, s }) => {
-    if (await page.locator(s.trustSection).count() === 0) return { ok: false, detail: 'no ATL Trust section in the session panel', state: 'panel' }
+    await openSessionPanel(page)
+    if (await page.locator(s.trustSection).count() === 0) return { ok: false, detail: 'no ATL Trust section in the session panel (panel opened)', state: 'panel' }
     return { ok: true, detail: 'Trust section present in conversation.session.panel.section', state: 'panel' }
   },
   R16: async ({ page, s }) => {
+    await openSessionPanel(page)
     const count = await page.locator(s.sectionCount).first().innerText().catch(() => '')
     if (!/gate open|complete/i.test(count)) return { ok: false, detail: 'section count text ' + JSON.stringify(count) + ' missing', state: 'panel' }
     return { ok: true, detail: 'section count ' + JSON.stringify(count.trim()), state: 'panel' }
@@ -585,11 +619,33 @@ const ROW_CHECKS = {
     return { ok: true, detail: 'accent token ' + result.token + ' resolves in this theme (computed ' + result.colour + '); literal scan in the static half', state: 'themed' }
   },
   R37: async ({ page }) => {
-    const foreign = await page.locator('[data-atl]').evaluateAll((nodes) => nodes.filter((node) => {
-      const slot = node.closest('[class*="sidebar"], [class*="header"], [class*="nav"]')
-      return Boolean(slot) && !node.closest('[class*="turnTail"], [class*="input"], [class*="panel"], [class*="pane"], [class*="tab"]')
-    }).length)
-    return foreign === 0 ? { ok: true, detail: 'no ATL nodes injected into host chrome', state: 'chrome' } : { ok: false, detail: foreign + ' ATL nodes injected outside the cited slots', state: 'chrome' }
+    // Decide containment from the HOST SLOT ROOT ELEMENTS: every contribution is
+    // rendered under an element carrying the slot key (data-slot), and Factory
+    // contributions under data-slot-factory / data-slot-factory-children. An ATL
+    // node with no such ancestor, or under a slot outside the cited allowlist, is
+    // outside every cited slot. No class-name heuristics.
+    const allowed = ALLOWED_SLOTS.concat(['conversation.session.panel.details'])
+    const result = await page.evaluate((slotAllowlist) => {
+      const nodes = Array.from(document.querySelectorAll('[data-atl]'))
+      const escapes = []
+      for (const node of nodes) {
+        let element = node.parentElement
+        let slot = null
+        while (element) {
+          const value = element.getAttribute('data-slot')
+            || element.getAttribute('data-slot-factory')
+            || element.getAttribute('data-slot-factory-children')
+            || element.getAttribute('data-slot-children')
+          if (value !== null) { slot = value; break }
+          element = element.parentElement
+        }
+        if (slot === null) escapes.push((node.getAttribute('data-atl') || '?') + ' -> NO-SLOT-ROOT')
+        else if (!slotAllowlist.includes(slot)) escapes.push((node.getAttribute('data-atl') || '?') + ' -> ' + slot)
+      }
+      return { total: nodes.length, escapes: escapes.slice(0, 10) }
+    }, allowed)
+    if (result.escapes.length) return { ok: false, detail: result.escapes.length + ' ATL nodes outside every cited slot root: ' + result.escapes.join('; '), state: 'slots' }
+    return { ok: true, detail: 'all ' + result.total + ' ATL nodes render inside the cited host slot roots', state: 'slots' }
   },
   R38: async ({ page }) => {
     const text = await page.locator('body').innerText()
@@ -743,6 +799,23 @@ async function readSource(root, relative) {
 
 function cardCountOf(page) { return page.locator('[data-atl="card"]').count().catch(() => 0) }
 
+/**
+ * Open the host session panel so the ATL Trust section is mounted. The panel is
+ * a host-drawn surface: ATL only fills its slots, so the check opens it the way
+ * a user does (the header "Session panel" toggle) before asserting.
+ */
+async function openSessionPanel(page) {
+  if (await page.locator('[data-atl="trust-section"]').count().catch(() => 0)) return true
+  const toggles = page.locator('button:has-text("Session panel"), [role="tab"]:has-text("Session panel"), [aria-label*="session panel" i]')
+  const total = await toggles.count().catch(() => 0)
+  for (let index = 0; index < Math.min(total, 4); index += 1) {
+    await toggles.nth(index).click({ timeout: 2000 }).catch(() => null)
+    await page.waitForTimeout(700)
+    if (await page.locator('[data-atl="trust-section"]').count().catch(() => 0)) return true
+  }
+  return (await page.locator('[data-atl="trust-section"]').count().catch(() => 0)) > 0
+}
+
 /** Open the finished-turn transcript ONCE for a variant page. */
 async function openSessionOn(page) {
   if (await cardCountOf(page)) return 1
@@ -794,10 +867,7 @@ export async function launchAndRun(options) {
   const loaded = loadPlaywright()
   if (loaded.error) throw new Error(loaded.error)
   const selectors = await loadSelectors(options.fixtureRoot || pluginRoot)
-  await options.seed.seedScenario('fresh-4of5', { root: workspace })
-  const launched = options.host ? { url: options.host } : await launchHost({ workspace, pluginRoot, homeTemplate, cwd: workspace })
-  if (launched.error) throw new Error(launched.error)
-  console.error('[live] host ready in ' + (Date.now() - startedAt) + 'ms: ' + launched.url.replace(/token=[^&]+/, 'token=<redacted>'))
+  const registry = options.checks && Array.isArray(options.checks.REGISTRY) ? options.checks.REGISTRY : []
   const browser = await loaded.playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] })
   const allVariants = [
     { theme: 'light', width: 1280 },
@@ -813,9 +883,23 @@ export async function launchAndRun(options) {
   const variantTiming = []
   const pinCheck = { ok: false, detail: 'host version not observed' }
   try {
-    const STATE_ROWS = ['R03', 'R09', 'R15', 'R16', 'R20', 'R25']
     await Promise.all(variants.map(async (variant, variantIndex) => {
       const variantStart = Date.now()
+      // Per-variant ledger (user directive): each variant host reads its OWN
+      // .trust, seeded to 4/5 through the real ledger API, so no state is shared
+      // or raced across parallel variants. The host cwd stays the real workspace
+      // so the finished-turn session fixture is listed; only the plugin config
+      // root differs, through the public profile patch layer.
+      let launched
+      if (options.host) {
+        launched = { url: options.host }
+      } else {
+        const variantWorkspace = options.seed.scratchWorkspace('variant-' + variant.theme + '-' + variant.width)
+        await options.seed.seedScenario('fresh-4of5', { root: variantWorkspace })
+        launched = await launchHost({ workspace, pluginRoot, homeTemplate, cwd: workspace, pluginConfig: { root: variantWorkspace } })
+        if (launched.error) throw new Error('[' + variant.theme + '/' + variant.width + '] ' + launched.error)
+        console.error('[live] ' + variant.theme + '-' + variant.width + ' host ready in ' + (Date.now() - variantStart) + 'ms (own ledger)')
+      }
       const session = await openPage(browser, launched.url, { theme: variant.theme, width: variant.width, reducedMotion: false })
       try {
         const cards = await openSessionOn(session.page)
@@ -829,39 +913,40 @@ export async function launchAndRun(options) {
         for (const row of selected) {
           const assessment = ROW_CHECKS[row]
           if (!assessment) continue
-          // Stateful rows mutate the shared ledger; assert them once (variant 0)
-          // and reuse that result so parallel variants cannot race the state.
-          if (variantIndex > 0 && STATE_ROWS.includes(row)) continue
           if (row === 'R37') {
             await openSessionOn(session.page).catch(() => null)
             await session.page.waitForTimeout(1000)
             await session.page.evaluate(() => { window.__atlCls = 0 }).catch(() => null)
           }
-          // Stateful surfaces need the real 4/5 seeded state; earlier rows in
-          // other variants may have rechecked to 5/5 (buttons/counts hide).
-          if (['R03', 'R09', 'R15', 'R16', 'R20'].includes(row)) {
-            try { await options.seed.seedScenario('fresh-4of5', { root: workspace }) } catch { /* reported by the row */ }
-            await session.page.waitForTimeout(2500)
-            await session.page.evaluate(() => { window.__atlCls = 0 }).catch(() => null)
-          }
           const rowStart = Date.now()
           let state
-          try {
-            state = await assessment({ page: session.page, s: selectors.selectors, theme: variant.theme, width: variant.width, evidenceDir })
-          } catch (error) {
-            state = { ok: false, detail: 'check crashed: ' + (error && error.message ? error.message : String(error)) }
+          if (session.modal) {
+            // HARNESS-MODAL: page not drivable; fail the row with the observed
+            // dialog text and the screenshot taken below. Never click through.
+            state = { ok: false, detail: 'HARNESS-MODAL: visible host dialog after page load: ' + session.modal, state: 'harness-modal' }
+          } else {
+            try {
+              state = await assessment({ page: session.page, s: selectors.selectors, theme: variant.theme, width: variant.width, evidenceDir })
+            } catch (error) {
+              state = { ok: false, detail: 'check crashed: ' + (error && error.message ? error.message : String(error)) }
+            }
           }
           const durationMs = Date.now() - rowStart
           let shot = null
           try { shot = await screenshot(session.page, evidenceDir, row, (state.state || 'default').replace(/[^a-z0-9-]+/gi, '-'), variant.theme, variant.width) } catch {}
+          const registryEntry = registry.find((candidate) => candidate.row === row)
+          const rowVerdict = state.blocked ? 'BLOCKED'
+            : state.diverged ? 'DIVERGED'
+              : state.ok ? (registryEntry && registryEntry.absent ? 'ABSENT-OK' : 'PASS')
+                : 'FAIL'
           const entry = pending.get(row) || { ok: true, verdict: 'PASS', detail: '', screenshots: [], variants: [], durationMs: 0 }
           entry.durationMs += durationMs
-          entry.variants.push({ variant: variant.theme + '-' + variant.width, verdict: state.blocked ? 'BLOCKED' : state.diverged ? 'DIVERGED' : state.ok ? 'PASS' : 'FAIL', durationMs, cards })
+          entry.variants.push({ variant: variant.theme + '-' + variant.width, verdict: rowVerdict, durationMs, cards })
           if (shot) entry.screenshots.push(shot)
-          if (state.blocked) { entry.ok = false; entry.verdict = 'BLOCKED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.blocked }
-          else if (state.diverged && entry.verdict !== 'FAIL' && entry.verdict !== 'BLOCKED') { entry.verdict = 'DIVERGED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
-          else if (!state.ok) { entry.ok = false; entry.verdict = 'FAIL'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
-          else if (entry.ok && entry.verdict === 'PASS') { entry.detail = 'DOM assertions hold in ' + variant.theme + '/' + variant.width }
+          if (rowVerdict === 'BLOCKED') { entry.ok = false; entry.verdict = 'BLOCKED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.blocked }
+          else if (rowVerdict === 'DIVERGED' && entry.verdict !== 'FAIL' && entry.verdict !== 'BLOCKED') { entry.verdict = 'DIVERGED'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
+          else if (rowVerdict === 'FAIL') { entry.ok = false; entry.verdict = 'FAIL'; entry.detail = variant.theme + '/' + variant.width + ': ' + state.detail }
+          else if (entry.ok && (entry.verdict === 'PASS' || entry.verdict === 'ABSENT-OK')) { entry.verdict = rowVerdict; entry.detail = (rowVerdict === 'ABSENT-OK' ? 'absent proven' : 'DOM assertions hold') + ' in ' + variant.theme + '/' + variant.width }
           pending.set(row, entry)
         }
         const cls = await session.page.evaluate(() => window.__atlCls || 0).catch(() => 0)
@@ -871,16 +956,29 @@ export async function launchAndRun(options) {
         pageErrors.push(...session.pageErrors)
       } finally {
         await session.context.close().catch(() => {})
+        if (launched && launched.child) { try { launched.child.kill('SIGKILL') } catch {} }
       }
     }))
   } finally {
     await browser.close().catch(() => {})
   }
   let reduced = null
+  let reducedHost = null
   try {
+    // Own host + own 4/5 ledger for the reduced-motion probe (same per-variant
+    // isolation rule as every variant).
+    let probeWorkspace = null
+    if (!options.host) {
+      probeWorkspace = options.seed.scratchWorkspace('reduced-motion')
+      await options.seed.seedScenario('fresh-4of5', { root: probeWorkspace })
+      reducedHost = await launchHost({ workspace, pluginRoot, homeTemplate, cwd: workspace, pluginConfig: { root: probeWorkspace } })
+      if (reducedHost.error) throw new Error(reducedHost.error)
+    } else {
+      reducedHost = { url: options.host }
+    }
     const rmBrowser = await loaded.playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] })
     try {
-      const session = await openPage(rmBrowser, launched.url, { theme: 'light', width: 1280, reducedMotion: true })
+      const session = await openPage(rmBrowser, reducedHost.url, { theme: 'light', width: 1280, reducedMotion: true })
       try {
         await session.page.waitForSelector('[data-atl]', { timeout: 4000 }).catch(() => null)
         const timings = await session.page.evaluate(() => Array.from(document.querySelectorAll('[data-atl]')).slice(0, 10).map((element) => {
@@ -895,7 +993,7 @@ export async function launchAndRun(options) {
       } finally { await session.context.close().catch(() => {}) }
     } finally { await rmBrowser.close().catch(() => {}) }
   } catch { reduced = null }
-  if (launched.child) { try { launched.child.kill('SIGKILL') } catch {} }
+  if (reducedHost && reducedHost.child) { try { reducedHost.child.kill('SIGKILL') } catch {} }
   const v1 = Math.max(0, ...variantTiming.map((entry) => entry.cls || 0))
   const v2 = variantTiming.filter((entry) => (entry.scroll || 0) > 1).length
   const visualResults = [

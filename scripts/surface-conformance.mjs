@@ -289,13 +289,17 @@ async function main() {
 
   const diffRows = readDiffRows()
   const divergedWithoutEntry = report.rows.filter((row) => row.verdict === 'DIVERGED' && !diffRows.has(row.row))
-  const rowsOk = report.rows.every((row) => row.verdict === 'PASS' || row.verdict === 'ABSENT-OK')
+  // PREREG §4.5 + user directive: a DIVERGED row is accepted for exit purposes
+  // only when REFERENCES-DIFF.md records it; it is still reported as DIVERGED.
+  const rowsOk = report.rows.every((row) => row.verdict === 'PASS'
+    || row.verdict === 'ABSENT-OK'
+    || (row.verdict === 'DIVERGED' && diffRows.has(row.row)))
   const scenariosOk = report.scenarios.every((scenario) => scenario.verdict === 'PASS')
   const visualOk = report.visual.every((visual) => visual.verdict === 'PASS')
   const pinOk = staticPin.ok && (!report.pinCheck || report.pinCheck.ok !== false)
   const exitCode = rowsOk && scenariosOk && visualOk && pinOk && divergedWithoutEntry.length === 0 ? 0 : 1
   if (exitCode !== 0) {
-    if (!rowsOk) report.blockedReason = 'rows not PASS/ABSENT-OK: ' + report.rows.filter((row) => !(row.verdict === 'PASS' || row.verdict === 'ABSENT-OK')).map((row) => row.row + '=' + row.verdict).join(', ')
+    if (!rowsOk) report.blockedReason = 'rows not green: ' + report.rows.filter((row) => !(row.verdict === 'PASS' || row.verdict === 'ABSENT-OK' || (row.verdict === 'DIVERGED' && diffRows.has(row.row)))).map((row) => row.row + '=' + row.verdict).join(', ')
     else if (!scenariosOk) report.blockedReason = 'scenarios not PASS: ' + report.scenarios.filter((scenario) => scenario.verdict !== 'PASS').map((scenario) => scenario.scenario + '=' + scenario.verdict).join(', ')
     else if (!visualOk) report.blockedReason = 'visual criteria not PASS'
     else if (!pinOk) report.blockedReason = 'pin mismatch'

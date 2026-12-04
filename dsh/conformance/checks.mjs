@@ -371,7 +371,7 @@ const ROWS = [
   /* R34 */ { ...ROW_CONTRACT[33], static: [], exec: ['tui.verify'] },
   /* R35 */ { ...ROW_CONTRACT[34], static: [absent(/shared web\s*\+\s*TUI|cross-client gate|stretch badge/i, 'shared web+TUI claim')] },
   /* R36 */ { ...ROW_CONTRACT[35], static: [present(/--dsw-alias-state-done-primary/, 'ATL accent token'), rule('colours', {})] },
-  /* R37 */ { ...ROW_CONTRACT[36], static: [rule('slots', {}), absent(/document\.getElementById|querySelector\('body|monkey[- ]patch/i, 'private DOM access / monkey-patching')] },
+  /* R37 */ { ...ROW_CONTRACT[36], static: [rule('slots', {}), absent(/document\.getElementById|querySelector\('body|monkey[- ]patch/i, 'private DOM access / monkey-patching'), absent(/document\.body\.(appendChild|append|prepend|insertBefore)|document\.documentElement\.appendChild|createPortal\([\s\S]{0,80}?,\s*document\.body/, 'ATL node rendered outside a cited slot root (direct document/body mount)')] },
   /* R38 */ { ...ROW_CONTRACT[37], static: [absent(/Prototype only/i, 'prototype-only control'), absent(/recheck Pass\/Fail/i, 'recheck Pass/Fail switch')] },
 ]
 
@@ -383,7 +383,9 @@ const ROWS = [
 const WEB_ROWS = new Set(['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R09', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22', 'R23', 'R24', 'R25', 'R26', 'R27', 'R28', 'R35', 'R36', 'R37', 'R38'])
 const ROW_OVERRIDES = Object.fromEntries([...WEB_ROWS].map((row) => [row, {
   // R01 also carries the amended five-question contract (amendment 3).
-  static: row === 'R36' ? [rule('colours', {})] : [],
+  static: row === 'R36' ? [rule('colours', {})]
+    : row === 'R37' ? [absent(/document\.getElementById|querySelector\('body|monkey[- ]patch|document\.body\.(appendChild|append|prepend|insertBefore)|document\.documentElement\.appendChild|createPortal\([\s\S]{0,80}?,\s*document\.body/, 'ATL node rendered outside a cited slot root (direct document/body mount or monkey-patching)')]
+      : [],
   exec: row === 'R01' ? ['web', 'labels'] : row === 'R07' ? ['engine.ask', 'package'] : ['web'],
 }]))
 const RESOLVED_ROWS = ROWS.map((entry) => ({ ...entry, ...(ROW_OVERRIDES[entry.row] || {}) }))

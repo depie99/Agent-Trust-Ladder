@@ -188,6 +188,19 @@ const CASES = [
     },
   },
   {
+    id: 'B11',
+    title: 'Mount an ATL node directly on document.body (outside every cited slot root)',
+    expect: ['R37'],
+    apply(fixture) {
+      const file = 'plugins/atl-trust-client.mjs'
+      const text = read(fixture, file)
+      // An ATL-marked node appended to the document body: outside every cited
+      // host slot root. Static R37 must reject the outside-slot mount; the live
+      // R37 check rejects the same escape from the host slot-root ancestor walk.
+      write(fixture, file, text + '\n/* mutant */ export function mutantEscape() { const escape = document.createElement("div"); escape.setAttribute("data-atl", "escape"); document.body.appendChild(escape); return escape }\n')
+    },
+  },
+  {
     id: 'B10',
     title: 'Use the pre-amendment allow-once outcome spelling (PREREG amendment 1 defect)',
     expect: ['R12'],
