@@ -99,6 +99,18 @@
       "verification/agent_text_test.mjs",
       "scripts/agent-text-lint.mjs"
     ]
+  },
+  {
+    "id": "dsh-surfaces",
+    "description": "Native DeepSeek Harness surfaces (web client, host gate, TUI adapter) for REFERENCES.md R01-R38, checked by the surface conformance harness.",
+    "paths": [
+      "dsh/**",
+      "plugins/atl-trust-*.mjs"
+    ],
+    "checks": [
+      "scripts/surface-conformance.mjs",
+      "verification/surface_conformance_test.mjs"
+    ]
   }
 ]
 

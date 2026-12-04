@@ -29,6 +29,9 @@ Harness adapters and full-runtime distribution contracts.
 
 | File | Purpose |
 |---|---|
+| [plugins/atl-trust-client.mjs](../plugins/atl-trust-client.mjs) | atl trust client: source/configuration for its containing feature. |
+| [plugins/atl-trust-host.mjs](../plugins/atl-trust-host.mjs) | ============================================================================ |
+| [plugins/atl-trust-tui.mjs](../plugins/atl-trust-tui.mjs) | atl trust tui: source/configuration for its containing feature. |
 | [plugins/deepseek-client.mjs](../plugins/deepseek-client.mjs) | dsh unmounts the keyed main slot on every tab switch and remounts it on return, |
 | [plugins/deepseek-frame.mjs](../plugins/deepseek-frame.mjs) | Runs inside the same-origin DSH frame; all ATL traffic uses the authenticated |
 | [plugins/deepseek-host.mjs](../plugins/deepseek-host.mjs) | Host-native UI for DeepSeek Harness (issue #34): reuse the host's own |
@@ -150,6 +153,7 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/docs-refresh-verification.md](../docs/docs-refresh-verification.md) | Documentation verification record. |
 | [docs/documentation.html](../docs/documentation.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/documentation.md](../docs/documentation.md) | Documentation workflow. |
+| [docs/dsh-trust-surfaces.md](../docs/dsh-trust-surfaces.md) | ATL native DSH trust surfaces - install, config, verification. |
 | [docs/execution-reports.html](../docs/execution-reports.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/execution-reports.md](../docs/execution-reports.md) | Execution & resources report. |
 | [docs/favicon.svg](../docs/favicon.svg) | Visual source or retained historical capture; see the diagram library. |
@@ -397,6 +401,7 @@ Build, installation, validation, and maintenance programs.
 | [scripts/render-ui-frames.mjs](../scripts/render-ui-frames.mjs) | Render plain control-room frames from the real project state so UI changes |
 | [scripts/serve-docs.mjs](../scripts/serve-docs.mjs) | serve docs: source/configuration for its containing feature. |
 | [scripts/ship-release.mjs](../scripts/ship-release.mjs) | Ship one built release to every local surface, then prove it with the parity gate. |
+| [scripts/surface-conformance.mjs](../scripts/surface-conformance.mjs) | surface conformance: source/configuration for its containing feature. |
 | [scripts/sync-skills.mjs](../scripts/sync-skills.mjs) | Compare or safely synchronize installed ATL skills with this checkout. |
 | [scripts/validate_model_routing.py](../scripts/validate_model_routing.py) | validate model routing: source/configuration for its containing feature. |
 
@@ -657,6 +662,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/dispatch_preflight_test.mjs](../verification/dispatch_preflight_test.mjs) | Executable regression check for dispatch preflight. |
 | [verification/dispatcher_test.mjs](../verification/dispatcher_test.mjs) | Executable regression check for dispatcher. |
 | [verification/docs_site_test.mjs](../verification/docs_site_test.mjs) | Executable regression check for docs site. |
+| [verification/dsh_trust_install_test.mjs](../verification/dsh_trust_install_test.mjs) | Executable regression check for dsh trust install. |
 | [verification/e2e/dsh_zero_to_hero_journey.mjs](../verification/e2e/dsh_zero_to_hero_journey.mjs) | DSH zero-to-hero journey — live end-to-end proof of the ATL plugin inside a |
 | [verification/e2e/fake-provider.mjs](../verification/e2e/fake-provider.mjs) | fake provider: source/configuration for its containing feature. |
 | [verification/e2e/full_operation_test.mjs](../verification/e2e/full_operation_test.mjs) | Executable regression check for full operation. |
@@ -800,6 +806,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/state_concurrency_test.mjs](../verification/state_concurrency_test.mjs) | Executable regression check for state concurrency. |
 | [verification/supervisor_runner_test.mjs](../verification/supervisor_runner_test.mjs) | Executable regression check for supervisor runner. |
 | [verification/supervisor_test.mjs](../verification/supervisor_test.mjs) | Executable regression check for supervisor. |
+| [verification/surface_conformance_test.mjs](../verification/surface_conformance_test.mjs) | Executable regression check for surface conformance. |
 | [verification/sync_skills_test.mjs](../verification/sync_skills_test.mjs) | Executable regression check for sync skills. |
 | [verification/task_changes_api_test.mjs](../verification/task_changes_api_test.mjs) | Executable regression check for task changes api. |
 | [verification/task_changes_test.mjs](../verification/task_changes_test.mjs) | Executable regression check for task changes. |
