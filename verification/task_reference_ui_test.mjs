@@ -53,12 +53,12 @@ try {
   assert.equal(await page.locator('.task-workspace[data-workspace-task-id="T-001"]').count(),0);
   await page.locator('[data-task="T-042"] .task-main-copy').click();
   await page.locator('.activity-stage.is-planned').last().waitFor();
-  const geometry=await page.evaluate(()=>{const rect=selector=>{const box=document.querySelector(selector).getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height};}; const shown=selector=>{const node=document.querySelector(selector);return !!node && getComputedStyle(node).display!=='none';}; return {sidebar:rect('.sidebar'),header:rect('.topbar'),workspace:rect('.task-workspace'),stages:rect('.activity-planned-list'),composer:rect('.task-workspace-composer'),shell:{hotkey:shown('.topbar .pill.hotkey'),sideToggle:shown('.side-toggle'),caption:document.querySelector('.workspace > .muted').textContent,crumb:document.querySelector('#crumb').textContent}};});
+  const geometry=await page.evaluate(()=>{const rect=selector=>{const box=document.querySelector(selector).getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height};}; const shown=selector=>{const node=document.querySelector(selector);return !!node && getComputedStyle(node).display!=='none';}; return {sidebar:rect('.sidebar'),header:rect('.topbar'),workspace:rect('.task-workspace'),stages:rect('.activity-planned-list'),composer:rect('.task-workspace-composer'),shell:{connectionStatus:shown('#cp-connection-status'),sideToggle:shown('.side-toggle'),caption:document.querySelector('.workspace > .muted').textContent,crumb:document.querySelector('#crumb').textContent}};});
   // The tasks redesign scopes itself to the page content: the app shell keeps
   // the committed _app.scss geometry (sidebar 229, topbar 54) and chrome.
   assert.equal(geometry.sidebar.width,229); assert.equal(geometry.header.height,54);
   assert.ok(Math.abs(geometry.workspace.x - 603.4) < 1); assert.ok(Math.abs(geometry.workspace.y - 151) <= 3);
-  assert.equal(geometry.shell.hotkey,true); assert.equal(geometry.shell.sideToggle,true);
+  assert.equal(geometry.shell.connectionStatus,true); assert.equal(geometry.shell.sideToggle,true);
   assert.notEqual(geometry.shell.caption,'Local project · live state');
   assert.equal(geometry.shell.crumb,'Tasks');
   assert.equal(await page.locator('.activity-stage.is-planned').count(),5);

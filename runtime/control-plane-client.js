@@ -170,6 +170,7 @@
     brain: '<path d="M12 6.3C10.5 5 8.6 4.3 6 4.3v13.5c2.6 0 4.5.7 6 2 1.5-1.3 3.4-2 6-2V4.3c-2.6 0-4.5.7-6 2z"/><path d="M12 6.3v13.3"/>',
     team: '<circle cx="9" cy="8.4" r="3.1"/><path d="M3.7 19.2c.7-2.9 2.8-4.4 5.3-4.4s4.6 1.5 5.3 4.4"/><path d="M15.6 5.7a3 3 0 0 1 .1 5.4M17.4 14.9c1.7.7 2.8 2.1 3.1 4.3"/>',
     mytasks: '<rect x="5" y="4.8" width="14" height="15.7" rx="2.2"/><path d="M9 4.8v-.5c0-.9.7-1.6 1.6-1.6h2.8c.9 0 1.6.7 1.6 1.6v.5"/><path d="m9.2 13.4 2 2 3.6-4.3"/>',
+    inbox: '<path d="M3.5 13 6.7 5h10.6l3.2 8v5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M3.5 13h5l1.5 2h4l1.5-2h5"/>',
     projects: '<path d="M3.6 7.1c0-1 .8-1.8 1.8-1.8h3.7l2 2.3h7.5c1 0 1.8.8 1.8 1.8v7.7c0 1-.8 1.8-1.8 1.8H5.4c-1 0-1.8-.8-1.8-1.8V7.1z"/>',
     operations: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M3.5 9.5h17"/><path d="M7 14.5h4"/>',
     activity: '<path d="M3.5 12.3h3.7l2.2-5.8 4 11.2 2.2-5.4h4.9"/>',
@@ -2886,7 +2887,14 @@ operations: () => {
     shortcutOrder = groups.flatMap((group) => group[1].map((id) => byRoute[id]).filter(Boolean));
     const shortcutFor = (route) => { const index = shortcutOrder.indexOf(route); return index >= 0 && index < 9 ? String(index + 1) : null; };
     const activeNavPage = ["sources", "mytasks"].includes(page) ? "inbox" : page;
-    const groupHtml = (names) => names.map((name) => `<div class="section">${name}</div>` + groups.find((group) => group[0] === name)[1].map((id) => byRoute[id]).filter(Boolean).map((route) => { const key = shortcutFor(route); return `<button class="nav ${activeNavPage === route[0] ? "on" : ""}" data-page="${route[0]}"${activeNavPage === route[0] ? ' aria-current="page"' : ""}${key ? ` title="${route[2]} — press ${key}"` : ""}><span class="ico">${iconFor(route[0], route[1])}</span><span class="lbl">${route[2]}</span>${key ? `<span class="nav-key">${key}</span>` : ""}${navBadges(route[0])}</button>`; }).join("")).join("");
+    const renderNavButton = (route) => {
+      const key = shortcutFor(route);
+      const active = activeNavPage === route[0];
+      const shortcut = key ? ` aria-keyshortcuts="${key}" title="${route[2]} — press ${key}"` : "";
+      const keyHint = key ? `<kbd class="nav-key" aria-hidden="true">${key}</kbd>` : "";
+      return `<button class="nav ${active ? "on" : ""}" data-page="${route[0]}"${active ? ' aria-current="page"' : ""}${shortcut}><span class="ico">${iconFor(route[0], route[1])}</span><span class="lbl">${route[2]}</span>${keyHint}${navBadges(route[0])}</button>`;
+    };
+    const groupHtml = (names) => names.map((name) => `<div class="section">${name}</div>` + groups.find((group) => group[0] === name)[1].map((id) => byRoute[id]).filter(Boolean).map(renderNavButton).join("")).join("");
     $("#navA").innerHTML = groupHtml(["Workspace", "Intake", "Build"]);
     $("#navB").innerHTML = groupHtml(["Intelligence", "Operations"]);
     $("#mobile").innerHTML = shortcutOrder.map((route) => `<button class="btn sm ${activeNavPage === route[0] ? "primary" : ""}" data-page="${route[0]}">${route[2]}${navBadges(route[0])}</button>`).join("");
@@ -3091,12 +3099,6 @@ operations: () => {
   }
   function renderConnectionIndicator() {
     if (PLUGIN) { renderPluginTopbar(); return; }
-    const liveBadge = document.querySelector(".topbar .pill.hotkey");
-    if (liveBadge) {
-      liveBadge.textContent = connected ? "LIVE" : "OFFLINE";
-      liveBadge.classList.toggle("red", !connected);
-      liveBadge.classList.toggle("green", connected);
-    }
     const crumb = $("#crumb");
     if (!crumb) return;
     let status = $("#cp-connection-status");
