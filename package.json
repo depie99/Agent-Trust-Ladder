@@ -35,14 +35,24 @@
   "bin": {
     "atl": "runtime/atl-manager.mjs"
   },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "exports": {
     ".": "./runtime/atl-manager.mjs",
     "./team": "./skills/atl-team/SKILL.md",
-    "./skill-router": "./runtime/lib/skill-router.mjs"
+    "./skill-router": "./runtime/lib/skill-router.mjs",
+    "./host": "./plugins/atl-trust-host.mjs",
+    "./tui": "./plugins/atl-trust-tui.mjs"
   },
   "files": [
     ".codex-plugin/plugin.json",
     ".mcp.json",
+    "dsh",
+    "dsh-plugin.json",
+    "cordis.patch.yml",
     "plugins",
     "commands",
     "config",
@@ -61,7 +71,8 @@
     "research/records"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": ">=0.2.2-rc.1 <0.3.0"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"

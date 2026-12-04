@@ -1,0 +1,9 @@
+# ATL native trust bundle layer.
+# Host half: tools/pre-execute gate, jobs recheck, commands, snapshot routes.
+# TUI half: dsh-TUI adapter seams (renderer/status/scene/command); inert on hosts
+# without those services because every service is a soft probe.
+- insert:
+    - id: atl-trust-host
+      name: '@depie99/atl/host'
+    - id: atl-trust-tui
+      name: '@depie99/atl/tui'
