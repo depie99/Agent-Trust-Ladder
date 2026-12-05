@@ -7,7 +7,7 @@ config toggles, the conformance command and the pin notes behind it.
 
 Everything below was run in this workspace on 2026-12-04; the executable proof is
 `Agent-Trust-Ladder/verification/dsh_trust_install_test.mjs` (see
-[Verification](#verification)).
+[Verification](#8-verification)).
 
 ---
 
@@ -260,18 +260,18 @@ Two further behaviours keep the run deterministic:
 Verified run (2026-12-05, host `0.2.3-alpha.3`, Node 24.16.0):
 
 ```text
-PASS preconditions: builder, alpha.3 CLI, prepared DSH_HOME, Node v22.23.2
-PASS build: real @depie99/atl-trust-dsh@0.9.0 from dsh/packaging (probe=false)
+PASS preconditions: builder, alpha.3 CLI, prepared DSH_HOME, Node v24.16.0
+PASS build: real @depie99/atl-trust-dsh@0.9.5 from dsh/packaging (probe=false)
 PASS npm install into profiles/web + dsh.profile.bundles += @depie99/atl-trust-dsh
 PASS seed: healthy ATL ledger via dsh/conformance/seed.mjs (real ledger/engine APIs)
 PASS host reports 0.2.3-alpha.3 and --dump-config lists the installed bundle
-PASS boot: alpha.3 web on ephemeral port 24621 with the temp DSH_HOME
+PASS boot: alpha.3 web on ephemeral port 19907 with the temp DSH_HOME
 PASS GET /api/atl/trust/snapshot: token fence refused the anonymous call, answered JSON behind it
      (no-cookie 401, cookie 200, healthy=true, rung L3)
 PASS plugins.bundle.config renders the ATL card with 5 toggles incl the stretch pins row
 PASS npm uninstall + bundle removal: host reboots clean and the ATL route is gone (404)
 PASS main test host (.local/dsh-home) profile package.json unchanged
-PASS dsh trust clean-install conformance - 10 checks
+PASS dsh trust clean-install conformance - 10 checks in 10s
 ```
 
 On failure the script writes `.local/scratch/install-test/failure.log` (+ a Playwright screenshot /

@@ -3,7 +3,7 @@
  * ATL dsh-TUI surface entry (P4) - the bundle-layer plugin
  * (Agent-Trust-Ladder/dsh-plugin.json, facets.host.entry).
  *
- * It implements REFERENCES R29-R34 against dsh-TUI @
+ * It implements requirements R29-R34 against dsh-TUI @
  * 86b83c1dd40a26f4980cebb5f2320b842fca0290:
  *   R29  ctx.tuiRenderers.register('atl/verdict', renderer)   renderers.ts:122
  *   R30  no tuiDialogs / no approval UI at all: the host ApprovalPanel parks

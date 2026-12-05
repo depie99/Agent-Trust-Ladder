@@ -988,6 +988,7 @@ Continuous verification, Pages deployment, and package publishing.
 | [.github/workflows/data-guard.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/data-guard.yml) | data guard: source/configuration for its containing feature. |
 | [.github/workflows/deploy-pages.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/deploy-pages.yml) | deploy pages: source/configuration for its containing feature. |
 | [.github/workflows/docs-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/docs-verify.yml) | docs verify: source/configuration for its containing feature. |
+| [.github/workflows/dsh-trust.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/dsh-trust.yml) | Unit and generated-doc checks for the native DSH bundle. The clean-install. |
 | [.github/workflows/publish-package.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/publish-package.yml) | publish package: source/configuration for its containing feature. |
 | [.github/workflows/runtime-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/runtime-verify.yml) | runtime verify: source/configuration for its containing feature. |
 | [.github/workflows/skills-eval.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/skills-eval.yml) | skills eval: source/configuration for its containing feature. |

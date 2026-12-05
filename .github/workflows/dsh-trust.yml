@@ -1,0 +1,27 @@
+name: Verify DSH trust surfaces
+
+# Unit and generated-doc checks for the native DSH bundle. The clean-install
+# conformance needs a prepared 0.2.3-alpha.3 host under .local/ and runs in the
+# development environment; everything here works from a plain checkout.
+on:
+  push:
+  pull_request:
+
+jobs:
+  dsh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: [22.x, 24.x]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
+      - run: node scripts/agent-text-lint.mjs
+      - run: node verification/agent_text_test.mjs
+      - run: node scripts/docs-reference.mjs --check
