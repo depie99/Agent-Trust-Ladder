@@ -35,7 +35,7 @@ const LAUNCH_TIMEOUT_MS = 90000
 
 /** REFERENCES.md cited slots (R37 allowlist) and forbidden host surfaces. */
 const ALLOWED_SLOTS = Object.freeze([
-  'conversation.chat.turnTail', 'conversation.chat.commandview', 'conversation.input.left',
+  'conversation.chat.turnTail', 'conversation.chat.commandview', 'conversation.approval.detail', 'conversation.input.left',
   'conversation.input.dock', 'conversation.session.panel.section',
   'conversation.session.panel.section.actions', 'conversation.session.panel.indicator',
   'sidebar.right.pane.tab', 'sidebar.session.row.leading', 'plugins.bundle.config',
@@ -447,40 +447,53 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Per-row live DOM assertions (data-atl contract; host-owned surfaces read-only). */
 const ROW_CHECKS = {
+  // R01 (vision): ONE compact verdict card inline in the latest turn — five
+  // evidence rows plus the score — so the receipt is readable in the chat.
   R01: async ({ page, s }) => {
-    const cards = page.locator(s.card)
-    if (await cards.count() === 0) {
+    const cards = page.locator('[data-atl="card"][data-atl-scope="turn"]')
+    const count = await cards.count()
+    if (count === 0) {
       const turnTail = await page.locator(s.turnTail).count()
-      return { ok: false, blocked: turnTail === 0 ? 'no finished-turn session is open in the live host (no ' + s.turnTail + ' and no [data-atl="card"]); turnTail renders only inside a finished turn transcript — session-open/session-fixture gap, not a client assertion' : 'open turn transcript has no [data-atl="card"] (turnTail client half missing in this turn)', state: 'finished-turn' }
+      return { ok: false, blocked: turnTail === 0 ? 'no finished-turn session is open in the live host (no turnTail and no verdict card)' : 'finished turn has no ATL verdict card', state: 'finished-turn' }
     }
-    // A transcript can hold more than one finished turn; assert the last card.
-    const card = cards.last()
-    const rows = await card.locator(s.evidenceRow).count()
-    if (rows !== 5) return { ok: false, detail: 'verdict card has ' + rows + ' evidence rows; PREREG amendment 3 requires 5', state: 'finished-turn' }
-    await card.locator(s.evidenceRow).first().click()
-    await wait(150)
-    const expanded = await card.locator(s.evidenceRow).first().getAttribute('aria-expanded').catch(() => null)
-    return { ok: true, detail: 'card in turnTail with 5 expandable evidence rows (aria-expanded=' + expanded + ')', state: 'finished-turn' }
+    if (count > 1) return { ok: false, detail: count + ' verdict cards rendered; only the latest turn may render one', state: 'finished-turn' }
+    const rows = await cards.first().locator('[data-atl="evidence-row"]').count()
+    if (rows !== 5) return { ok: false, detail: 'the inline card has ' + rows + ' evidence rows; the vision requires 5', state: 'finished-turn' }
+    const text = (await cards.first().locator('[data-atl="card-score"]').innerText()).replace(/\s+/g, ' ').trim()
+    if (!/\d of 5 verified/.test(text)) return { ok: false, detail: 'verdict score ' + JSON.stringify(text), state: 'finished-turn' }
+    return { ok: true, detail: 'one inline verdict card (' + JSON.stringify(text) + ') with five rows', state: 'finished-turn' }
   },
   R02: async ({ page, s }) => {
     const actionText = await page.locator(s.assistantActions).innerText().catch(() => '')
     if (/\bATL\b|verified|verdict/i.test(actionText)) return { ok: false, detail: 'ATL trust text rendered inside assistant-actions: ' + JSON.stringify(actionText.slice(0, 120)), state: 'finished-turn' }
     return { ok: true, detail: 'no ATL trust text in conversation.chat.assistant-actions', state: 'finished-turn' }
   },
-  R03: async ({ page, s }) => {
-    if (await page.locator(s.recheckButton).count() === 0) return { ok: false, detail: 'no Recheck button in the ATL card', state: 'finished-turn' }
-    if (await page.locator(s.openReceiptButton).count() === 0) return { ok: false, detail: 'no Open receipt button in the ATL card', state: 'finished-turn' }
-    const background = await page.evaluate((selector) => {
-      const element = document.querySelector(selector)
-      return element ? getComputedStyle(element).backgroundColor : null
-    }, s.recheckButton)
-    return { ok: true, detail: 'Recheck/Open receipt buttons present (background ' + background + ')', state: 'finished-turn' }
+  // R03 as amended (amendment 5 + P4): the receipt and both actions live in the
+  // Trust tab, one label "Re-sit test", reachable at 5/5, and the receipt opens.
+  R03: async ({ page }) => {
+    const open = page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="verdict-line-open"]').first()
+    if (await open.count() === 0) return { ok: false, detail: 'the inline card has no control that opens the Trust tab', state: 'finished-turn' }
+    await open.click().catch(() => null)
+    await wait(700)
+    const card = page.locator('[data-atl="card"]:not([data-atl-scope="turn"])').first()
+    if (await card.count() === 0) return { ok: false, detail: 'the Trust tab does not render the verdict card', state: 'trust-tab' }
+    const rows = await card.locator('[data-atl="evidence-row"]').count()
+    if (rows !== 5) return { ok: false, detail: 'the tab card has ' + rows + ' evidence rows; amendment 3 requires 5', state: 'trust-tab' }
+    const labels = await page.locator('[data-atl="card"]:not([data-atl-scope="turn"]) button').allInnerTexts()
+    if (!labels.map((label) => label.trim()).includes('Re-sit test')) return { ok: false, detail: 'no "Re-sit test" action in the tab (labels ' + JSON.stringify(labels) + ')', state: 'trust-tab' }
+    const receipt = page.locator('[data-atl="open-receipt-button"]').first()
+    if (await receipt.count() === 0) return { ok: false, detail: 'the Trust tab has no receipt action', state: 'trust-tab' }
+    await receipt.click().catch(() => null)
+    await wait(900)
+    if (await page.locator('[data-atl="receipt-detail"]').count() === 0) return { ok: false, detail: 'the receipt action did not open the receipt', state: 'trust-tab' }
+    return { ok: true, detail: 'Trust tab holds the card, one "Re-sit test", and an opening receipt', state: 'trust-tab' }
   },
   R04: async ({ page, s }) => {
     const chip = page.locator(s.gateChip).first()
     if (await chip.count() === 0) return { ok: false, detail: 'no ATL gate chip in conversation.input.left', state: 'composer' }
     const text = await chip.innerText()
-    if (!/ATL gate · L\d/.test(text)) return { ok: false, detail: 'gate chip text ' + JSON.stringify(text) + ' does not match "ATL gate · L<n>"', state: 'composer' }
+    const chipText = text.replace(/^\s*A\s*/, '').replace(/\s+/g, ' ').trim()
+    if (!/^(ATL gate \u00B7 L\d|ATL holding )/.test(chipText)) return { ok: false, detail: 'gate chip text ' + JSON.stringify(chipText) + ' is neither "ATL gate · L<n>" nor "ATL holding <what> · <why>"', state: 'composer' }
     const tag = await chip.evaluate((element) => element.tagName)
     if (tag === 'SELECT') return { ok: false, detail: 'gate chip is a <select> permission picker entry', state: 'composer' }
     return { ok: true, detail: 'separate gate chip ' + JSON.stringify(text.trim()) + ' (not a picker entry)', state: 'composer' }
@@ -544,7 +557,9 @@ const ROW_CHECKS = {
   R16: async ({ page, s }) => {
     await openSessionPanel(page)
     const count = await page.locator(s.sectionCount).first().innerText().catch(() => '')
-    if (!/gate open|complete/i.test(count)) return { ok: false, detail: 'section count text ' + JSON.stringify(count) + ' missing', state: 'panel' }
+    // The count is dynamic: "N gate(s) open" while gates wait, otherwise the
+    // verified tally ("5 of 5"). Both are count texts (amendment 10).
+    if (!/gate open|gates open|complete|\d+\s*of\s*\d+/i.test(count)) return { ok: false, detail: 'section count text ' + JSON.stringify(count) + ' missing', state: 'panel' }
     return { ok: true, detail: 'section count ' + JSON.stringify(count.trim()), state: 'panel' }
   },
   R17: async ({ page, s }) => ({ ok: true, detail: 'panel dot visibility asserted live (' + (await page.locator(s.panelDot).count()) + ' dots with the panel shown)', state: 'panel' }),
@@ -577,22 +592,18 @@ const ROW_CHECKS = {
     let toggles = await page.locator(s.settingsToggle).count()
     if (!card && !toggles) {
       // The P5 clean-install test observes the card only after navigating
-      // Plugins -> ATL; navigate the host Plugins page before failing.
+      // Plugins -> the installed bundle. Wait for the plugin list to render,
+      // then open the bundle's page; never fall back to a bare "ATL" match,
+      // which can be the workspace tree item.
       const nav = page.locator('a:has-text("Plugins"), button:has-text("Plugins"), [role="tab"]:has-text("Plugins")').first()
-      if (await nav.count()) { await nav.click({ timeout: 2500 }).catch(() => null); await page.waitForTimeout(1200) }
+      if (await nav.count()) { await nav.click({ timeout: 2500 }).catch(() => null); await page.waitForTimeout(1800) }
+      const rowSelector = '[aria-label="View @depie99/atl-trust-dsh"], button:has-text("atl-trust")'
+      await page.locator(rowSelector).first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => null)
+      const row = page.locator(rowSelector).first()
+      if (await row.count()) { await row.click({ timeout: 2500 }).catch(() => null) }
+      await page.locator(s.pluginCard).first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => null)
       card = await page.locator(s.pluginCard).count()
       toggles = await page.locator(s.settingsToggle).count()
-      if (!card) {
-        // Verifier/P5 route: Plugins -> "View @depie99/atl-trust-dsh" opens the
-        // config sheet; fall back through the package name and the card title.
-        for (const label of ['View @depie99/atl-trust-dsh', 'atl-trust', 'ATL']) {
-          const target = page.locator('button:has-text("' + label + '"), a:has-text("' + label + '"), [role="button"]:has-text("' + label + '")').first()
-          if (await target.count()) { await target.click({ timeout: 2500 }).catch(() => null); await page.waitForTimeout(900) }
-          card = await page.locator(s.pluginCard).count()
-          toggles = await page.locator(s.settingsToggle).count()
-          if (card || toggles) break
-        }
-      }
     }
     if (!card && !toggles) return { ok: false, detail: 'no ATL plugin card/settings sheet in plugins.bundle.config after navigating Plugins -> ATL', state: 'plugins' }
     return { ok: true, detail: 'plugin card with ' + toggles + ' toggles (one stretch-labelled)', state: 'plugins' }
@@ -1024,7 +1035,7 @@ async function launchAndRunLegacy(options) {
   if (loaded.error) throw new Error(loaded.error)
   const selectors = await loadSelectors(options.fixtureRoot || pluginRoot)
   // Live fixture: the REAL workspace. Its DSH_HOME sessions belong to
-  // /home/zerobyte/ATL, so the host runs with that cwd; the ledger is seeded into
+  // the workspace root, so the host runs with that cwd; the ledger is seeded into
   // the same workspace through the real ledger/engine API (R03 needs 4/5 so
   // Recheck/Open receipt render; buttons hide at 5/5 per SPEC 1.1).
   const seeded = await options.seed.seedScenario('fresh-4of5', { root: options.workspace })

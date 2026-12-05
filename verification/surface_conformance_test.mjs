@@ -92,7 +92,7 @@ function write(fixture, relative, text) { fs.writeFileSync(path.join(fixture, re
 const CASES = [
   {
     id: 'B1',
-    title: 'Register the verdict card on conversation.chat.node instead of conversation.chat.turnTail',
+    title: 'Register the verdict line on conversation.chat.node instead of conversation.chat.turnTail',
     expect: ['R01'],
     apply(fixture) {
       const file = 'plugins/atl-trust-client.mjs'
@@ -179,6 +179,7 @@ const CASES = [
   {
     id: 'B9',
     title: 'Ship a sixth evidence row / boundary-contracts in the amended five-question contract',
+    // R01's "labels" exec still owns the five-question contract.
     expect: ['R01'],
     apply(fixture) {
       const file = 'dsh/lib/ledger.mjs'
