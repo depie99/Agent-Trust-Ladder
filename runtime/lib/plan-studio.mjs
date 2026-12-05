@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { paths, loadState, saveState } from "./state.mjs";
 import { supervisorSnapshot } from "./supervisor.mjs";
-import { createTaskInWorkspace } from "./task-workspace.mjs";
+import { addTaskToWorkspaceState, createTaskInWorkspace } from "./task-workspace.mjs";
 import { queueAdd, queueCreate, loadQueue, loadQueueBook, saveQueue, queueList, queueRemove } from "./queue.mjs";
 import { usageGate } from "./usage.mjs";
 import { validateContracts } from "./queue-recovery.mjs";
@@ -1233,7 +1233,7 @@ export function reviewPolicyCheck(root, artifact, review) {
   return { required, reasons, satisfied };
 }
 
-function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in Plan Studio", sourceRevisionCurrent = false } = {}) {
+function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in Plan Studio", sourceRevisionCurrent = false, backlogOnly = false } = {}) {
   const loaded = typeof draft === "string" ? loadPlanDraft(root, draft) : draft;
   if (loaded.stage === "repair") throw new Error("Repair and validate this saved response before approval or queueing");
   const artifact = loaded.artifact;
@@ -1275,9 +1275,8 @@ function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in 
   // Approval creates the dedicated Plan Queue plus one ordered canonical task
   // per card — membership only, never execution. Execution still needs the
   // queue preview and an explicit run confirmation.
-  const queueId = planQueueId(loaded);
-  const book = loadQueueBook(root);
-  if (!book.queues[queueId]) {
+  const queueId = backlogOnly ? null : planQueueId(loaded);
+  if (queueId && !loadQueueBook(root).queues[queueId]) {
     queueCreate(root, queueId, {
       name: String(artifact.title || "Plan").slice(0, 60),
       provider: loaded.provider ? `${loaded.provider}${loaded.model ? `/${loaded.model}` : ""}` : null,
@@ -1292,7 +1291,7 @@ function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in 
   for (const proposal of proposals) {
     const proposalObjective = proposal.objective || artifact.objective;
     const objective = originalIntent && !proposalObjective.includes(originalIntent) ? `${proposalObjective}\n\nOriginal request (context):\n${originalIntent}` : proposalObjective;
-    const task = createTaskInWorkspace(root, {
+    const fields = {
       title: proposal.title,
       objective,
       completion_checks: proposal.completion_checks,
@@ -1302,8 +1301,9 @@ function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in 
       proposed_worker: proposal.proposed_worker || "pip",
       skill_route: artifact.skill_route || null,
       source: { type: "plan-studio", draft_id: loaded.id, proposal_id: proposal.id },
-    });
-    const nextState = loadState(root);
+    };
+    const task = backlogOnly ? addTaskToWorkspaceState(state, fields) : createTaskInWorkspace(root, fields);
+    const nextState = backlogOnly ? state : loadState(root);
     const stored = nextState.tasks[task.id];
     stored.plan_draft_id = loaded.id;
     if (loaded.harness) {
@@ -1345,11 +1345,14 @@ function approvePlanDraftUnlocked(root, draft, { note = "approved by manager in 
     // Runtime owns the first actual allocation so an explicit run limit still applies.
     nextState.updated_at = new Date().toISOString();
     nextState.log.push({ at: new Date().toISOString(), task: task.id, actor: "manager", event: "plan_approve", detail: `${note} (card ${proposal.id}, rev ${proposal.revision})` });
-    fs.writeFileSync(paths(root).state + ".tmp", JSON.stringify(nextState, null, 2) + "\n");
-    fs.renameSync(paths(root).state + ".tmp", paths(root).state);
-    queueAdd(root, task.id, { queueId });
+    if (!backlogOnly) {
+      fs.writeFileSync(paths(root).state + ".tmp", JSON.stringify(nextState, null, 2) + "\n");
+      fs.renameSync(paths(root).state + ".tmp", paths(root).state);
+      queueAdd(root, task.id, { queueId });
+    }
     createdIds.set(proposal.id, task.id);
   }
+  if (backlogOnly) saveState(root, state);
   // Freeze what the approval grounded against: registry id, canonical path,
   // and the bound repository's HEAD at approval time.
   if (repo.repository_id) {

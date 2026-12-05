@@ -375,7 +375,9 @@ export async function ensureDaemon(root, { port = null, host = "127.0.0.1", wait
   return withStartLock(root, async () => {
     // Another process may have started the owner while we waited on the lock.
     const raced = await daemonStatus(root, { locked: false });
-    if (raced.alive) return finishWithEmbedToken(raced, embedToken, root);
+    // A status result carries no `reused` flag; without it every caller that
+    // waited here reports a fresh owner and invalidates live panel gateways.
+    if (raced.alive) return finishWithEmbedToken({ ...raced, reused: true }, embedToken, root);
     if (raced.pid_alive) throw new Error("The project daemon process is alive but its health endpoint is not responding; refusing to start a second owner.");
     const squatter = preferredPort === 0 ? { alive: false } : await healthForPort(preferredPort, canonical);
     if (squatter.alive && squatter.projectMatch === true && adoptRecord(root, squatter, canonical, `http://127.0.0.1:${preferredPort}/`)) {

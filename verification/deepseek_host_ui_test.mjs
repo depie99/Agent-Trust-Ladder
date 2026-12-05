@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyHostIntegrations, resolveProject, withHostJob, showStatus, createTask, approveTask, addRepository } from "../plugins/deepseek-host.mjs";
+import { applyHostIntegrations, optionalService, resolveProject, withHostJob, showStatus, createTask, approveTask, addRepository } from "../plugins/deepseek-host.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "atl-dsh-host-"));
@@ -114,6 +114,24 @@ try {
 
   // 7. A missing project fails with an instructive message, not a crash.
   await assert.rejects(() => resolveProject({ workspaceRegistry: { active: async () => null } }), /No ATL project is active/);
+
+  // 8. A clean web profile must activate. Observed on DSH 0.2.2-rc.3: the
+  //    shipped web template has no actionCards provider (it ships in the
+  //    experimental action-cards bundle). Cordis has no optional injection at
+  //    this loader version, so a required actionCards leaves the entry pending
+  //    forever and neither tools nor the panel load. The surface is read
+  //    through the reflector instead; every other injected service is present
+  //    in the clean profile.
+  const pluginModule = await import("../plugins/deepseek.mjs");
+  const required = Array.isArray(pluginModule.inject) ? pluginModule.inject : Object.keys(pluginModule.inject);
+  assert.ok(required.includes("tools"), "tools remain a real requirement");
+  assert.ok(!required.includes("actionCards"), "actionCards must never be a hard requirement: a clean web profile does not provide it");
+  const cordisLike = {
+    reflect: { get: name => name === "actionCards" ? undefined : undefined },
+    get actionCards() { throw new Error('cannot get property "actionCards" without inject'); },
+  };
+  assert.equal(applyHostIntegrations(cordisLike, spyHost()).actionCards, false, "a missing action-cards bundle must degrade, not throw");
+  assert.equal(optionalService({ actionCards: { register() {} } }, "actionCards").register instanceof Function, true, "plain fixtures keep direct property access");
 
   console.log("PASS: DeepSeek host integrations use current command/job/action-card contracts, native task tab, and the host workspace registry");
 } finally {
