@@ -2,7 +2,7 @@
 // ATL text formatting (P2): pure strings shared by the web commandview, the
 // host commands, and the dsh-TUI scene/status line. No IO, no DSH imports.
 //
-// The exact product strings come from research/run-2026-12-04/SPEC-APP.md
+// The exact product strings come from docs/dsh-trust-surfaces.md
 // sections 1.12 (command rows), 1.20 (TUI footer field), 1.21 (status line),
 // 1.22 (/trust scene) and 2 (exact copy).
 // ============================================================================

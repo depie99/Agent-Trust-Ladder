@@ -5,7 +5,7 @@
 // Cordis plugin module: export const name, inject, Config, apply(ctx, config).
 // It is importable from the package root with node:test and no DSH packages.
 //
-// Surfaces wired here (research/run-2026-12-04/ARCHITECTURE.md, API-WEB.md):
+// Surfaces wired here (docs/dsh-trust-surfaces.md):
 //   R07/R08  tools/pre-execute participant (engine.evaluateGate)
 //   R09/R19  ctx.jobs recheck worker with updateProgress("atl verify T-002 - 61%")
 //   R20      toast data comes from the ledger through the snapshot

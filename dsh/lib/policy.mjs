@@ -4,7 +4,7 @@
 // Sources (frozen):
 //   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: levels L0-L7,
 //     conservative task-class ceilings, advancement/downgrade rules.
-//   - research/run-2026-12-04/ARCHITECTURE.md: rung {level, cap, label, boundBy};
+//   - docs/dsh-trust-surfaces.md: rung {level, cap, label, boundBy};
 //     stale evidence caps at L2 (freshness).
 //
 // Dependency-free: Node 22 stdlib only. No DSH imports.

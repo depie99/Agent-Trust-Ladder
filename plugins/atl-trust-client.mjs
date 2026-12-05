@@ -2,8 +2,8 @@
 /**
  * ATL web client plugin (P3) — the DSH 0.2.3-alpha.3 public slot surface.
  *
- * Contract: research/run-2026-12-04/API-WEB.md §1-§3, SPEC-APP.md §1, and the
- * frozen row map in ARCHITECTURE.md. Every surface is driven by ONE source:
+ * Contract: docs/dsh-trust-surfaces.md sections 1-3 and the frozen row map below.
+ * Every surface is driven by ONE source:
  * GET /api/atl/trust/snapshot (host route, P2). No mock data lives here; when
  * that route fails or the snapshot is not healthy every surface renders null
  * (fail quiet, host approval untouched).

@@ -2,7 +2,7 @@
 // ATL engine (P2): the tools/pre-execute gate, the automatic recheck, and the
 // audit events every surface reads through store.mjs.
 //
-// Contracts (research/run-2026-12-04/ARCHITECTURE.md + API-WEB.md):
+// Contracts (docs/dsh-trust-surfaces.md):
 //   - PreToolDecision = {kind:'allow'} | {kind:'deny',reason,info?} |
 //     {kind:'cancel'} | {kind:'ask',reason?,displayReason?} where displayReason
 //     is a localized object {en, [locale]}.

@@ -3,7 +3,7 @@
  *
  * No host is started here. The test builds the package into a throwaway
  * directory under .local/ (via the real packaging script), then asserts the
- * contract from API-WEB.md sections 3 and 10 and PREREG R01/R36/R37:
+ * contract from docs/dsh-trust-surfaces.md sections 3 and 10:
  * lazy-CJS __ModuleLoader__ form, package manifest flags, cordis patch row,
  * an import graph that resolves entirely inside the package, a Node-importable
  * Host plugin, token-only styles, the selector registry, the registered-slot

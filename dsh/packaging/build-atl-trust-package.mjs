@@ -2,7 +2,7 @@
 /**
  * Build the installable ATL DSH web bundle (P3).
  *
- * Output is a DSH package (API-WEB.md section 3 and section 10):
+ * Output is a DSH package (docs/dsh-trust-surfaces.md sections 3 and 10):
  *   - ./client  built by esbuild into the lazy-CJS __ModuleLoader__ factory form
  *               (same banner/footer as Agent-Trust-Ladder/scripts/build-plugins.mjs:36),
  *               React and the host primitives kept external (shared module table);
@@ -170,7 +170,7 @@ export function buildPackage(options) {
     },
   };
   writeJson(path.join(options.out, 'package.json'), manifest);
-  // Bundle patch: the Host row for the web profile (API-WEB.md section 10.1).
+  // Bundle patch: the Host row for the web profile (docs/dsh-trust-surfaces.md section 10.1).
   fs.writeFileSync(path.join(options.out, 'cordis.patch.yml'),
     '- insert:\n'
     + '    - id: ' + HOST_ROW_ID + '\n'

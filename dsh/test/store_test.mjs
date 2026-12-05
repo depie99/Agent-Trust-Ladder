@@ -1,6 +1,6 @@
 // Tests for the ATL store projection and shared text formatting (P2).
 //
-// The projection is the frozen shape in ARCHITECTURE.md: computeSnapshot is the
+// The projection is the frozen shape in docs/dsh-trust-surfaces.md: computeSnapshot is the
 // only store API every surface consumes; a missing/corrupt ledger is
 // healthy:false with empty-safe fields so surfaces hide and approval is
 // unchanged (fail quiet).

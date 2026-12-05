@@ -3,7 +3,7 @@
 //
 //   store.computeSnapshot({ root, sessionId, now, config }) -> Promise<projection>
 //
-// The projection is the frozen shape in research/run-2026-12-04/ARCHITECTURE.md
+// The projection is the frozen shape in docs/dsh-trust-surfaces.md
 // ("One store"). It is computed from real ledger bytes only (P1 openLedger) plus
 // plugin config; there is no mock data. A missing or corrupt ledger is
 // healthy:false with empty-safe fields, so every surface hides and the host

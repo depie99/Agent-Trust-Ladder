@@ -2,14 +2,14 @@
  * ATL web client style table — TOKEN-ONLY (R36).
  *
  * Every colour and surface here resolves through a DSH theme custom property
- * (`--dsw-alias-*`, see API-WEB.md §9). There are NO colour literals in this
+ * (`--dsw-alias-*`, see docs/dsh-trust-surfaces.md). There are NO colour literals in this
  * file; the single labelled exception permitted by R36 — the ATL mark — is
  * drawn from the same token set (a gradient between two aliases), so the
  * product ships zero raw colours.
  *
  * The table is plain CSS keyed by the stable `data-atl` attributes the client
  * renders; it is installed once into <head> by the client plugin inside a
- * cordis effect, and removed on unload (API-WEB.md §3: a hand-built plugin
+ * cordis effect, and removed on unload (docs/dsh-trust-surfaces.md section 3: a hand-built plugin
  * appends its own <style> element; the pin has no ctx.theme.register API).
  */
 
