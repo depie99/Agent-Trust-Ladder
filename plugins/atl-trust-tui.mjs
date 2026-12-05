@@ -1,3 +1,4 @@
+// ATL dsh-TUI bundle layer: verdict renderer, footer field, status line, and the /trust and /verify scenes.
 /**
  * ATL dsh-TUI surface entry (P4) - the bundle-layer plugin
  * (Agent-Trust-Ladder/dsh-plugin.json, facets.host.entry).

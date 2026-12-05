@@ -27,7 +27,7 @@ const outDir = path.join(workspaceRoot, '.local/atl-trust-dsh-package-test');
 
 /** Required data-atl names for the ATL-rendered web surfaces. */
 const REQUIRED_DATA_ATL = [
-  'card', 'card-summary', 'evidence-row', 'recheck-tint', 'recheck-button', 'open-receipt-button',
+  'card', 'card-summary', 'junction', 'junction-line', 'evidence-row', 'recheck-tint', 'recheck-button', 'open-receipt-button',
   'gate-chip', 'verify-chip', 'recheck-strip', 'trust-section', 'section-count', 'panel-dot',
   'hover-card', 'session-lead-dot', 'command-view', 'trust-tab', 'plugin-card', 'settings-sheet',
   'settings-toggle',
@@ -42,7 +42,6 @@ const FORBIDDEN_SLOTS = [
   'conversation.chat.node',
   'conversation.input.permission',
   'conversation.approval.card',
-  'conversation.approval.detail',
   'shell.overlay',
   'forge.diff.line.annotation',
   'forge.change-request.card.actions',
@@ -165,12 +164,25 @@ test('styles are token-only: no colour literal in the shipped table (R36)', () =
   assert.ok(!COLOUR_LITERAL.test(mark), 'even the mark stays token-derived');
 });
 
+test('every data-atl styling selector is produced by the client (dead-selector guard)', () => {
+  // The bug that made the card buttons flat: ATL_CSS styled [data-atl="button"]
+  // while the client rendered data-atl="recheck-button". A styling selector that
+  // no element can carry is dead weight and looks like an unstyled control.
+  const styles = fs.readFileSync(path.join(atlRoot, 'dsh/web/styles.mjs'), 'utf8');
+  const body = styles.slice(styles.indexOf('export const ATL_CSS'), styles.indexOf('export function installAtlStyles'));
+  const styled = new Set([...body.matchAll(/\[data-atl="([a-z0-9-]+)"/g)].map((match) => match[1]));
+  const emitted = new Set([...clientSource.matchAll(/'data-atl':\s*'([a-z0-9-]+)'/g)].map((match) => match[1]));
+  const dead = [...styled].filter((name) => !emitted.has(name));
+  assert.deepEqual(dead, [], 'styling selectors that match no element the client renders: ' + dead.join(', '));
+});
+
 test('selector registry exposes every data-atl surface and the R37 slot allowlist', () => {
   for (const name of REQUIRED_DATA_ATL) {
     assert.ok(ATL_SELECTORS[name], 'selector missing for data-atl ' + name);
     assert.ok(ATL_SELECTORS[name].includes('data-atl="' + name + '"'), 'selector points at data-atl ' + name);
   }
   assert.deepEqual([...ATL_SLOTS].sort(), [
+    'conversation.approval.detail',
     'conversation.chat.commandview',
     'conversation.chat.turnTail',
     'conversation.input.dock',

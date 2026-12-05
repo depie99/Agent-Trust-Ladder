@@ -1,3 +1,4 @@
+// ATL DSH host plugin: pre-execute gate, recheck job, snapshot/action/receipt routes, /trust /verify /gates.
 // ============================================================================
 // atl-trust-host.mjs - DSH host plugin (P2) for the ATL native surfaces.
 //
@@ -30,6 +31,8 @@ import {
 } from "../dsh/lib/engine.mjs";
 import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
+import fs from "node:fs";
+import path from "node:path";
 
 export const name = "atl-trust";
 export const inject = ["tools", "commands", "jobs", "connection"];
@@ -150,6 +153,7 @@ function makeLogger() {
 export function apply(ctx, rawConfig) {
   const config = normalizeConfig(rawConfig);
   const logOnce = makeLogger();
+  const previewRoots = readPreviewRoots();
   const root = function () {
     if (config.root && config.root.length > 0) return config.root;
     try {
@@ -159,7 +163,7 @@ export function apply(ctx, rawConfig) {
     }
   };
   registerGate(ctx, config, root, logOnce);
-  registerRoutes(ctx, config, root, logOnce);
+  registerRoutes(ctx, config, root, logOnce, previewRoots);
   registerCommands(ctx, config, root, logOnce);
 }
 
@@ -205,7 +209,30 @@ function parsePercent(text) {
   return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
 }
 
-function registerRoutes(ctx, config, root, logOnce) {
+// Dev-only fixture switch for break-ui: ATL_PREVIEW_ROOTS is a JSON map of
+// { name: absolute directory } roots inside the host cwd. It is never set in
+// production; when absent the route is the normal single-root snapshot.
+function readPreviewRoots() {
+  const raw = process.env.ATL_PREVIEW_ROOTS;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const base = process.cwd();
+    const out = {};
+    for (const [name, dir] of Object.entries(parsed || {})) {
+      if (typeof dir !== "string") continue;
+      const resolved = path.resolve(dir);
+      if (resolved !== base && !resolved.startsWith(base + path.sep)) continue;
+      if (!fs.existsSync(resolved)) continue;
+      out[name] = resolved;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function registerRoutes(ctx, config, root, logOnce, previewRoots) {
   const connection = ctx && ctx.connection;
   const fetch = connection && connection.fetch;
   if (!fetch || typeof fetch.register !== "function") {
@@ -237,7 +264,12 @@ function registerRoutes(ctx, config, root, logOnce) {
   register("/api/atl/trust/snapshot", ["GET"], async function (request) {
     const url = new URL(request.url);
     const sessionId = url.searchParams.get("session") || null;
-    const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+    const preview = url.searchParams.get("preview") || "";
+    const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
+    const computed = await computeSnapshot({ root: previewRoot || root(), sessionId: sessionId, config: config });
+    const snapshot = previewRoots ? Object.assign({}, computed, {
+      preview: { options: Object.keys(previewRoots), current: preview || Object.keys(previewRoots)[0] },
+    }) : computed;
     return json(overlayJobProgress(snapshot, ctx));
   });
 
@@ -289,7 +321,9 @@ function registerRoutes(ctx, config, root, logOnce) {
     const url = new URL(request.url);
     const itemId = url.searchParams.get("item") || "";
     if (!itemId) return json({ error: "item is required." }, 400);
-    const ledger = openSessionLedger({ root: root(), config: config });
+    const preview = url.searchParams.get("preview") || "";
+    const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
+    const ledger = openSessionLedger({ root: previewRoot || root(), config: config });
     const read = ledger.read();
     const record = read.state && read.state.items ? read.state.items[itemId] : null;
     return json({

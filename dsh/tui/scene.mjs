@@ -90,7 +90,7 @@ export function sceneLines(snapshot) {
   const trustTab = snapshot.trustTab && typeof snapshot.trustTab === 'object' ? snapshot.trustTab : undefined
   if (trustTab && Array.isArray(trustTab.whyNot)) {
     for (const why of trustTab.whyNot.slice(0, 3)) {
-      const text = scalar(why)
+      const text = scalar(why && typeof why === 'object' && why.text ? why.text : why)
       if (text) lines.push('  why not: ' + text)
     }
   }

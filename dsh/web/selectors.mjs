@@ -15,8 +15,18 @@
 
 /** data-atl surface name -> the CSS selector that identifies the ATL element. */
 export const ATL_SELECTORS = Object.freeze({
-  /** R01/R03: the verdict card in conversation.chat.turnTail. */
+  /** R01: the five compact stamps in the turn card. */
+  stamps: '[data-atl="stamps"]',
+  stamp: '[data-atl="stamp"]',
+  currency: '[data-atl="currency"]',
+  /** R01 (amended): the line's control that opens the Trust tab. */
+  'verdict-line-open': '[data-atl="verdict-line-open"]',
+  /** R03 (amended): the verdict card body, rendered in the Trust tab. */
   card: '[data-atl="card"]',
+  /** R03 (amended): the card's action row (receipt + recheck). */
+  'card-actions': '[data-atl="card-actions"]',
+  /** R03 (amended): inline progress inside the recheck action while it runs. */
+  spinner: '[data-atl="spinner"]',
   /** R01: the card's summary block (title/rung/sub, meter, n of 5). */
   'card-summary': '[data-atl="card-summary"]',
   /** R02: the stopped-turn single line (the card alternative). */
@@ -35,6 +45,9 @@ export const ATL_SELECTORS = Object.freeze({
   'open-receipt-button': '[data-atl="open-receipt-button"]',
   /** R03: the fetched receipt markdown block. */
   'receipt-detail': '[data-atl="receipt-detail"]',
+  /** R07: the approval card's correlated detail (the change, laid out). */
+  junction: '[data-atl="junction"]',
+  'junction-line': '[data-atl="junction-line"]',
   /** R04: the gate chip in conversation.input.left (after the permission pill). */
   'gate-chip': '[data-atl="gate-chip"]',
   /** R06: the /verify suggestion chip in conversation.input.left. */
@@ -76,6 +89,7 @@ export const ATL_SELECTORS = Object.freeze({
 /** Slot keys this client plugin registers (R37 allowlist). */
 export const ATL_SLOTS = Object.freeze([
   'conversation.chat.turnTail',
+  'conversation.approval.detail',
   'conversation.input.left',
   'conversation.input.dock',
   'conversation.session.panel.section',
@@ -95,9 +109,17 @@ export const ATL_SLOTS = Object.freeze([
  */
 export const ATL_CONSUMED_SLOTS = Object.freeze(['conversation.session.panel.details']);
 
+/** R07 detail surfaces rendered inside the host approval card. */
+export const ATL_APPROVAL_DETAIL = Object.freeze({
+  junction: '[data-atl="junction"]',
+  headline: '[data-atl="junction-headline"]',
+  missing: '[data-atl="junction-missing"]',
+  line: '[data-atl="junction-line"]',
+});
+
 /** Host-owned surfaces ATL must not render into (PREREG R05/R10/R22/R37). */
 export const ATL_HOST_OWNED = Object.freeze({
-  approvalCard: 'host ui-approval card (ATL supplies only displayReason)',
+  approvalCard: 'host ui-approval card + decision controls (ATL renders only conversation.approval.detail)',
   permissionPill: 'host conversation.input.permission (no ATL preset or entry)',
   commandMenu: 'host ui-input-trigger menu (rows come from host ctx.commands descriptors)',
   toast: 'host Toast primitive (ATL supplies text/icon/tone; the primitive draws itself)',
@@ -105,9 +127,9 @@ export const ATL_HOST_OWNED = Object.freeze({
 
 /** Row -> data-atl surface names, for the conformance registry. */
 export const ATL_ROW_SURFACES = Object.freeze({
-  R01: ['card', 'card-summary', 'evidence-row', 'meter'],
+  R01: ['stamps', 'stamp', 'currency', 'verdict-line-open'],
   R02: ['card-stopped'],
-  R03: ['recheck-tint', 'recheck-button', 'open-receipt-button', 'receipt-detail'],
+  R03: ['recheck-tint', 'card', 'card-actions', 'recheck-button', 'open-receipt-button', 'spinner', 'receipt-detail'],
   R04: ['gate-chip'],
   R06: ['verify-chip'],
   R09: ['recheck-strip', 'recheck-bar'],
