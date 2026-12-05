@@ -295,31 +295,34 @@ half's slots. The host boots clean with no ATL surface (fail quiet is the design
 
 ## 10. Marketplace metadata (`atl-marketplace/dsh-index.json`)
 
-The DSH index is format 1 and is validated by DSH's own
-`@deepseek-ai/dsh-plugin-market-index` parser; entries added here were validated with it. The file
-now carries the ATL presence explicitly:
+The DSH index is format 1. The marketplace generator
+(`atl-marketplace/scripts/generate-indexes.mjs`) rebuilds it from the vendored package
+directories plus git history, and `node scripts/generate-indexes.mjs --check` plus
+`scripts/generate-indexes.test.mjs` pass on the committed state.
 
 | Index entry | Package / version | Source | Why |
 |---|---|---|---|
 | `@depie99/atl-plugin` | 0.6.22-0.6.24 | marketplace repo, `deepseek/` | the existing legacy DSH plugin release; left untouched |
-| `@depie99/atl` | 0.2.0 | `depie99/Agent-Trust-Ladder` | the ATL package: `dsh.bundle.patch`, `exports["./host"]/./tui`, plugin id `com.depie99.atl` |
-| `@depie99/atl-trust-dsh` | 0.9.0 | `depie99/Agent-Trust-Ladder` | the installable native trust-surfaces web bundle proved in §8 |
+| `@depie99/atl-trust-dsh` | 0.9.5 | marketplace repo, `deepseek-trust/` | the native trust-surfaces bundle proved in §8 |
 
-**Drift fix (mp#14) and the vendored-tree limit.** The published index version advertises the
-marketplace package version (0.6.24, mirroring `deepseek/package.json`), while
-`deepseek/atl-release.json` records `runtimeVersion: 0.2.0` - the pinned ATL version. The two are
-different dimensions of the same release, not the same number. The marketplace's own generator
-(`atl-marketplace/scripts/generate-indexes.mjs`) rebuilds `dsh-index.json` from
-`deepseek/package.json` + git history and emits exactly **one** plugin, so a regenerated file can
-never carry the new packages. The vendored tree cannot be regenerated locally either: the ATL 0.2.0
-bundle metadata (`dsh.bundle`, `exports["./host"]`, `dsh-plugin.json`) exists only as uncommitted
-workspace changes on top of `b856f9b`, so no published commit contains the installable package yet.
-The index entries are therefore schema-valid, version-agreeing metadata (validated with DSH's
-parser) hand-added at the pinned ATL version, and the release commit must replace
-`b856f9b769c3c00d9bd14c356470f61abbe42dda` once those changes are committed and the marketplace
-generator learns the extra packages. `node scripts/generate-indexes.mjs --check` is expected to
-report the extra entries as drift until then - that is the documented, deliberate state, not a
-silent one.
+`deepseek-trust/` is the exact output of `dsh/packaging/build-atl-trust-package.mjs` for
+0.9.5: `client.js`, `plugins/`, `dsh/`, `cordis.patch.yml`, `package.json`
+(`engines.dsh >=0.2.3-alpha.3`) and `atl-build.json`. Vendoring is required because a
+marketplace entry sources a package from a subdirectory of the marketplace repository: a git
+source pointing at `Agent-Trust-Ladder` would resolve to the CLI package
+(`@depie99/atl`), not the trust bundle. Regenerate with:
+
+```sh
+node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
+  --out .local/atl-trust-marketplace --force
+rm -rf atl-marketplace/deepseek-trust
+cp -R .local/atl-trust-marketplace atl-marketplace/deepseek-trust
+node atl-marketplace/scripts/generate-indexes.mjs
+```
+
+`@depie99/atl` 0.2.0 is intentionally not indexed: its `dsh.bundle.patch` needs the
+alpha.3 host, and the marketplace publishes one vendored package per release. The native
+bundle is the installable DSH artifact, so it is the only new entry.
 
 ---
 
