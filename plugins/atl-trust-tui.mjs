@@ -254,11 +254,12 @@ export function createTuiPlugin(options) {
     report.push(surface + ':error:' + messageOf(error))
   }
 
-  async function apply(ctx) {
+  function apply(ctx) {
     const disposers = []
     let publish = null
     let timer = null
     let snapshots = null
+    let store = null
     const cleanup = () => {
       if (timer !== null) {
         try { clearInterval(timer) } catch {}
@@ -271,25 +272,22 @@ export function createTuiPlugin(options) {
         try { dispose() } catch {}
       }
     }
-    let store
-    try {
-      store = await loadStore()
-    } catch (error) {
-      note('store', error)
-      return { registered: false, surfaces: [], report: report.slice(), reason: 'store-missing' }
+    // Admission guidance: apply must not await. Load the store lazily and let the
+    // first refresh happen after registration; a missing/throwing store only
+    // leaves the cache null, so every surface renders nothing (fail quiet).
+    const storeReady = Promise.resolve()
+      .then(function () { return loadStore() })
+      .then(function (loaded) { store = loaded; return loaded })
+      .catch(function (error) { note('store', error); return null })
+    const storeFacade = {
+      computeSnapshot: function (request) {
+        return storeReady.then(function (loaded) {
+          if (!loaded || typeof loaded.computeSnapshot !== 'function') throw new Error('store-shape')
+          return loaded.computeSnapshot(request)
+        })
+      },
     }
-    if (!store || typeof store.computeSnapshot !== 'function') {
-      return { registered: false, surfaces: [], report: report.slice(), reason: 'store-shape' }
-    }
-
-    // P2's computeSnapshot is async: await the FIRST resolved snapshot before
-    // registering anything. A throw/rejection resolves to null and registers
-    // nothing (fail quiet). Surfaces afterwards only read the cache.
-    snapshots = createSnapshotCache(store, settings)
-    const initial = await snapshots.refresh()
-    if (initial === null) {
-      return { registered: false, surfaces: [], report: report.slice(), reason: 'store-threw' }
-    }
+    snapshots = createSnapshotCache(storeFacade, settings)
     const readSnapshot = () => snapshots.read()
     try {
       if (ctx && typeof ctx.effect === 'function') ctx.effect(() => cleanup)
@@ -305,7 +303,6 @@ export function createTuiPlugin(options) {
 
     if (statusService) {
       publish = makePublisher(ctx, statusService)
-      try { publish(initial) } catch (error) { note('status', error) }
       if (typeof statusService.setField === 'function') surfaces.push('field:' + FIELD_KEY)
       if (typeof statusService.set === 'function') surfaces.push('status:' + STATUS_KEY)
     }
@@ -336,13 +333,23 @@ export function createTuiPlugin(options) {
       }
     }
 
-    const verify = settings.verify || createDefaultVerify({
-      store,
-      loadEngine: settings.loadEngine || defaultLoadEngine,
-      root: rootOf(settings),
-      sessionId: settings.sessionId === undefined ? (process.env.ATL_TUI_SESSION || null) : settings.sessionId,
-      ctx,
-    })
+    let verifyInstance = null
+    const verify = settings.verify || {
+      name: 'atl-tui-verify-adapter',
+      async run(itemId, extra) {
+        await storeReady
+        if (!verifyInstance) {
+          verifyInstance = createDefaultVerify({
+            store,
+            loadEngine: settings.loadEngine || defaultLoadEngine,
+            root: rootOf(settings),
+            sessionId: settings.sessionId === undefined ? (process.env.ATL_TUI_SESSION || null) : settings.sessionId,
+            ctx,
+          })
+        }
+        return verifyInstance.run(itemId, extra)
+      },
+    }
 
     const trustHandler = async () => {
       try {
@@ -403,6 +410,11 @@ export function createTuiPlugin(options) {
       }
     }
 
+    // First refresh after registration; it feeds the status field/renderer cache.
+    snapshots.refresh().then(function (snapshot) {
+      if (snapshot && publish) { try { publish(snapshot) } catch {} }
+    }).catch(function () {})
+
     // Async refresh keeps the cache (and therefore every sync surface) current.
     // 2 s is the integration default; intervalMs: 0 disables the timer.
     const intervalMs = settings.intervalMs === undefined
@@ -425,7 +437,8 @@ export function createTuiPlugin(options) {
       registered: true,
       surfaces,
       report: report.slice(),
-      healthy: initial.healthy !== false,
+      healthy: readSnapshot() ? readSnapshot().healthy !== false : undefined,
+      ready: storeReady.then(() => snapshots.refresh()),
       refresh: () => snapshots.refresh(),
       read: readSnapshot,
     }

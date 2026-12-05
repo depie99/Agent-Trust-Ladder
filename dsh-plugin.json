@@ -4,7 +4,6 @@
   "id": "com.depie99.atl",
   "name": "Agent Trust Ladder",
   "version": "0.2.0",
-  "description": "ATL native dsh-TUI surfaces: verdict renderer, footer field, status line, /trust scene and /verify command, all from the shared ATL store.",
   "facets": {
     "host": {
       "entry": "plugins/atl-trust-tui.mjs",
@@ -13,18 +12,15 @@
   },
   "requires": {
     "contracts": [
-      { "apiVersion": "commands.dsh/v1alpha1", "kind": "Command" },
-      { "apiVersion": "tui.dsh/v1alpha1", "kind": "Scene", "optional": true, "fallback": "hide the /trust scene; keep the verdict renderer, footer field, status line and /verify command" }
+      { "apiVersion": "commands.dsh/v1alpha1", "kind": "Command" }
     ]
   },
   "permissions": [
-    { "name": "commands.invoke", "scope": "com.depie99.atl.trust", "reason": "open the ATL trust ladder scene" },
-    { "name": "commands.invoke", "scope": "com.depie99.atl.verify", "reason": "run the ATL evidence recheck job" }
+    { "name": "commands.invoke", "scope": "com.depie99.atl.trust", "reason": "open the ATL trust ladder scene; the verify command registers at runtime" }
   ],
   "contributes": {
     "commands": [
-      { "id": "com.depie99.atl.trust", "title": "Open ATL trust ladder" },
-      { "id": "com.depie99.atl.verify", "title": "Run ATL verify" }
+      { "id": "com.depie99.atl.trust", "title": "Open ATL trust ladder" }
     ],
     "x-dsh-tui": [
       {

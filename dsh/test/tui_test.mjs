@@ -180,7 +180,8 @@ async function applyPlugin(options) {
     verify: config.verify,
     intervalMs: config.intervalMs === undefined ? 0 : config.intervalMs,
   })
-  const result = await plugin.apply(fake.ctx)
+  const result = plugin.apply(fake.ctx)
+  if (result && typeof result.ready === 'object') await result.ready
   return { ctx: fake.ctx, calls: fake.calls, store, result }
 }
 
@@ -473,25 +474,23 @@ test('R34 verify command: an unwired adapter returns an explicit error, never a 
   assert.equal(typeof verifyAdapter.run, 'function')
 })
 
-test('fail quiet: a throwing or missing store registers nothing and never throws', async () => {
+test('fail quiet: a throwing or missing store registers surfaces but renders nothing', async () => {
   const missing = await applyPlugin({ loadStore: async () => { throw new Error('store module missing') } })
-  assert.equal(missing.result.registered, false)
-  assert.deepEqual(missing.calls.renderers, [])
+  assert.equal(missing.result.registered, true)
+  assert.equal(missing.calls.renderers.length, 1)
+  assert.equal(missing.calls.renderers[0].renderer(undefined), undefined)
   assert.deepEqual(missing.calls.fields, [])
   assert.deepEqual(missing.calls.statuses, [])
-  assert.deepEqual(missing.calls.scenes, [])
-  assert.deepEqual(missing.calls.commands, [])
-  assert.deepEqual(missing.calls.effects, [])
 
   const thrown = await applyPlugin({ store: makeStore(new Error('ledger unreadable')) })
-  assert.equal(thrown.result.registered, false)
-  assert.deepEqual(thrown.calls.renderers, [])
-  assert.deepEqual(thrown.calls.commands, [])
+  assert.equal(thrown.result.registered, true)
+  assert.equal(thrown.calls.renderers[0].renderer(undefined), undefined)
+  assert.equal(thrown.calls.commands.length, 2)
 
   const malformed = await applyPlugin({ store: makeStore(null) })
-  assert.equal(malformed.result.registered, false)
-  assert.deepEqual(malformed.calls.renderers, [])
-})
+  assert.equal(malformed.result.registered, true)
+  assert.equal(malformed.calls.renderers[0].renderer(undefined), undefined)
+});
 
 test('fail quiet: unhealthy snapshot hides the field, status line and renderer', async () => {
   const { calls, result } = await applyPlugin({ snapshot: Object.assign(seededSnapshot(), { healthy: false }) })
@@ -522,7 +521,7 @@ test('plain text: every recorded surface string is ANSI-free', async () => {
 // Integration fix (task-7): the P2 store.computeSnapshot is ASYNC.
 // ---------------------------------------------------------------------------
 
-test('async store: apply awaits the first resolved snapshot before registering anything', async () => {
+test('async store: apply registers synchronously and publishes after the snapshot resolves', async () => {
   let resolveSnapshot
   const gate = new Promise((resolve) => { resolveSnapshot = resolve })
   const asyncStore = { calls: 0, computeSnapshot() { this.calls += 1; return gate } }
@@ -532,25 +531,21 @@ test('async store: apply awaits the first resolved snapshot before registering a
     loadStore: async () => asyncStore,
     intervalMs: 0,
   })
-  const pending = plugin.apply(fake.ctx)
+  const result = plugin.apply(fake.ctx)
   await new Promise((resolve) => setTimeout(resolve, 10))
-  // First snapshot still unresolved: nothing may be registered or published.
-  assert.equal(fake.calls.renderers.length, 0)
+  assert.equal(fake.calls.renderers.length, 1)
+  assert.equal(fake.calls.scenes.length, 1)
+  assert.equal(fake.calls.commands.length, 2)
   assert.equal(fake.calls.fields.length, 0)
   assert.equal(fake.calls.statuses.length, 0)
-  assert.equal(fake.calls.scenes.length, 0)
-  assert.equal(fake.calls.commands.length, 0)
-  assert.equal(fake.calls.effects.length, 0)
   resolveSnapshot(seededSnapshot())
-  const result = await pending
-  assert.equal(result.registered, true)
+  await result.ready
+  await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(asyncStore.calls, 1)
-  assert.equal(fake.calls.renderers.length, 1)
   assert.equal(fake.calls.fields.length, 1)
   assert.equal(fake.calls.fields[0].text, 'ATL L2 ◐ 4/5')
   assert.equal(fake.calls.statuses[0].text, 'atl: L2 · 1 gate · failed 1')
-})
-
+});
 test('async store: the sync renderer reads the cache and never returns a Promise', async () => {
   const store = makeAsyncStore(seededSnapshot())
   const { calls, result } = await applyPlugin({ store })
@@ -590,20 +585,18 @@ test('async cache: refresh updates the cache; a rejected refresh empties it (fai
   assert.equal(cache.read(), null)
 })
 
-test('async store: a rejected snapshot registers nothing and never throws', async () => {
+test('async store: a rejected snapshot registers surfaces but renders nothing', async () => {
   const rejected = await applyPlugin({ store: makeAsyncStore(null, { reject: new Error('async ledger failure') }) })
-  assert.equal(rejected.result.registered, false)
-  assert.deepEqual(rejected.calls.renderers, [])
+  assert.equal(rejected.result.registered, true)
+  assert.equal(rejected.calls.renderers.length, 1)
+  assert.equal(rejected.calls.renderers[0].renderer(undefined), undefined)
   assert.deepEqual(rejected.calls.fields, [])
   assert.deepEqual(rejected.calls.statuses, [])
-  assert.deepEqual(rejected.calls.scenes, [])
-  assert.deepEqual(rejected.calls.commands, [])
-  assert.deepEqual(rejected.calls.effects, [])
 
   const missing = await applyPlugin({ loadStore: async () => { throw new Error('async store module missing') } })
-  assert.equal(missing.result.registered, false)
-  assert.deepEqual(missing.calls.renderers, [])
-})
+  assert.equal(missing.result.registered, true)
+  assert.equal(missing.calls.renderers[0].renderer(undefined), undefined)
+});
 
 test('async store: the interval refresh updates the cache and republishes the field/status', async () => {
   const finished = seededSnapshot()
