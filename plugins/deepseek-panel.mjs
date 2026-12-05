@@ -28,7 +28,8 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
   const register = (path, methods, handler) => ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', async fetch(request) {
     try { return await handler(request); } catch (error) { return json({ error: error.message }, 400); }
   } });
-  register('/api/atl/open', ['POST'], async request => {
+  let pendingOpen = Promise.resolve();
+  const open = async request => {
     const body = await request.json().catch(() => ({}));
     const requested = typeof body?.project === 'string' ? body.project.trim() : '';
     const project = requested || await defaultProject(workspaceContext);
@@ -47,7 +48,7 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
       // spawned control plane takes over under a new panel id.
       panels.delete(id);
     }
-    if (reuse) return json({ id: reuse, project: panel.project });
+    if (reuse) return json({ id: reuse, project: panel.project, nativePanel: integrationReport.nativePanel === true });
     const id = randomUUID();
     panels.set(id, { gateway: await createPanelGateway(panel), generation });
     // First open of a project is the moment the host relay can be registered
@@ -57,7 +58,12 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
       const { ensureHostProvider } = await import('./deepseek-host.mjs');
       Object.assign(integrationReport, await ensureHostProvider(workspaceContext, host));
     } catch (error) { integrationReport.hostProvider = `unavailable (${error.message})`; }
-    return json({ id, project: panel.project });
+    return json({ id, project: panel.project, nativePanel: integrationReport.nativePanel === true });
+  };
+  register('/api/atl/open', ['POST'], request => {
+    const result = pendingOpen.then(() => open(request));
+    pendingOpen = result.catch(() => {});
+    return result;
   });
   register('/api/atl/workspaces', ['GET'], async () => {
     const registry = workspaceContext?.workspaceRegistry;
@@ -69,6 +75,23 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
     const { id, ...input } = await request.json();
     if (typeof input.path !== 'string' || !input.path.startsWith('/') || input.path.startsWith('//')) throw new Error('Invalid panel path.');
     return json(await panelFor(id).request(input, request.signal));
+  });
+  register('/api/atl/native/tasks', ['GET'], async request => {
+    if (!integrationReport.nativePanel) return json({ error: 'Native ATL panel is disabled in this profile.' }, 404);
+    const id = new URL(request.url).searchParams.get('id');
+    const gateway = panelFor(id);
+    const result = await gateway.request({ path: '/api/snapshot', method: 'GET' }, request.signal);
+    if (result.status !== 200) return json({ error: 'ATL task status is unavailable.' }, 502);
+    // /api/snapshot streams the snapshot fields at the top level; some callers
+    // wrap the same payload under `snapshot`. Accept both.
+    const payload = JSON.parse(Buffer.from(result.body, 'base64').toString('utf8'));
+    const snapshot = payload?.snapshot || payload;
+    const records = snapshot?.state?.tasks || snapshot?.tasks;
+    if (!records || typeof records !== 'object') return json({ error: 'ATL did not return a task snapshot.' }, 502);
+    const tasks = Object.values(records).map(task => ({
+      id: task.id, title: task.title, status: task.status,
+    }));
+    return json({ project: gateway.panel.project, tasks });
   });
   register('/api/atl/asset', ['GET', 'HEAD'], async request => {
     const url = new URL(request.url);

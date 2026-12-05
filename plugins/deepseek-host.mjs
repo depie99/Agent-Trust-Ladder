@@ -14,6 +14,15 @@ import path from 'node:path';
 const normalized = value => typeof value === 'string' ? value : value?.path;
 const projectRecords = new WeakMap();
 
+// Cordis throws when an uninjected service property is read, so a service the
+// host may not provide is read through the reflector. A plain-object fixture
+// has no reflector and keeps the direct property.
+export function optionalService(ctx, name) {
+  if (!ctx) return undefined;
+  if (typeof ctx.reflect?.get === 'function') return ctx.reflect.get(name);
+  return ctx[name];
+}
+
 // One project model (issue #34): inside a host with its own project list,
 // the host registry is the source of truth and ATL projects itself onto it —
 // no second registry maintained by the plugin.
@@ -198,7 +207,7 @@ export async function ensureHostProvider(ctx, host, { env = process.env } = {}) 
 }
 
 export function applyHostIntegrations(ctx, host) {
-  const report = { commands: [], actionCards: typeof ctx?.actionCards?.register === 'function', approval: typeof ctx?.approval?.request === 'function', directoryPicker: typeof ctx?.directoryPicker?.capability === 'function', jobs: typeof ctx?.jobs?.start === 'function' && typeof ctx?.jobs?.wait === 'function' };
+  const report = { commands: [], actionCards: typeof optionalService(ctx, 'actionCards')?.register === 'function', approval: typeof ctx?.approval?.request === 'function', directoryPicker: typeof ctx?.directoryPicker?.capability === 'function', jobs: typeof ctx?.jobs?.start === 'function' && typeof ctx?.jobs?.wait === 'function' };
   // Slash commands: /atl (status), /atl-task (compose), /atl-approve (owner gate).
   if (typeof ctx?.commands?.register === 'function') {
     const register = (definition) => {

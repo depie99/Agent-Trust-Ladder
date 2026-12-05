@@ -37,6 +37,12 @@
 dsh --profile atl web
 </code></pre>
 </div><p>The adapter declares its supported DSH range in <code>engines.dsh</code>; recheck it when moving to another DSH release. For a portable archive, run <code>npm pack --ignore-scripts</code> inside <code>dist/plugins/deepseek</code> and install the resulting <code>.tgz</code>. Inside the harness the adapter adds native tools, slash commands, jobs, action cards with an approval gate, a directory picker, a right-sidebar task-board tab, and a Control Plane panel that persists across tab switches.</p>
+<p>The ATL panel shows the full interactive Control Plane by default. A profile can opt into the native ATL task panel, which renders task status from the project's ATL daemon in host styling instead of embedding the Control Plane. Add this to the profile's <code>cordis.patch.yml</code> — a patch replaces the whole <code>config</code>, and ATL reads only the keys it lists:</p>
+<div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-yaml">- id: agent-trust-ladder
+  config:
+    nativePanel: true
+</code></pre>
+</div><p>Keep the default until the native panel has passed its supported DSH and ATL Core matrix; switching the setting back restores the embedded Control Plane. The panel's ATL settings page reports which presentation the profile uses under <strong>Host integrations</strong>, next to the other capability checks.</p>
 <h3 id="gemini-cli">Gemini CLI</h3>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-sh">gemini extensions link ./dist/plugins/gemini
 </code></pre>

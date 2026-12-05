@@ -13,7 +13,7 @@ import { buildSync } from 'esbuild';
 import { chromium } from 'playwright';
 
 const installed = path.resolve(process.argv[2] || '../atl-marketplace/deepseek');
-const reactModules = path.resolve('.tmp-ui-review/deepseek-host/node_modules');
+const reactModules = path.resolve(process.env.ATL_DSH_TEST_REACT_MODULES || '.tmp-ui-review/deepseek-host/node_modules');
 const { verifyPluginRelease } = await import(pathToFileURL(path.join(installed, 'runtime/lib/plugin-release.mjs')));
 verifyPluginRelease(installed);
 const { apply } = await import(pathToFileURL(path.join(installed, 'plugins/deepseek.mjs')));
@@ -30,7 +30,8 @@ const workspaceRows = [{ id: 'first', title: 'First workspace', path: realProjec
 
 const routes = new Map(), cleanups = [], definitions = new Map();
 const ctx = { effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); }, tools: { register(tool) { definitions.set(tool.name, tool); } }, workspaceRegistry: { list: () => workspaceRows, resolveByPath: async value => workspaceRows.find(row => row.path === value) || null }, connection: { fetch: { register(route) { routes.set(route.path, route); return async () => routes.delete(route.path); } } }, inject(keys, fn) { fn(ctx); } };
-apply(ctx);
+const nativeOnly = process.argv.includes("--native");
+apply(ctx, { nativePanel: nativeOnly });
 assert.ok(definitions.has('atl_start'));
 assert.ok(routes.has('/api/atl/open'));
 assert.ok(routes.has('/api/atl/workspaces'));
@@ -65,10 +66,24 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
+  if (process.env.ATL_DSH_TRACE_FIXTURE) page.on('response', async response => { const url = new URL(response.url()); if (/\/api\/atl\/(?:open|native\/tasks)$/.test(url.pathname)) console.log(url.pathname, url.search, response.status(), await response.text().catch(() => '')); });
   await page.goto(url);
 
   // First launch: one click into the panel, no directory setup at any point.
    await page.getByRole('button', { name: 'Open Control Plane', exact: true }).click();
+  if (nativeOnly) {
+    await page.getByRole('region', { name: 'ATL task status' })
+      .getByText('No active tasks in this workspace.', { exact: true }).waitFor({ timeout: 12000 }).catch(async error => {
+        throw new Error(await page.locator('main').innerText(), { cause: error });
+      });
+    assert.equal(await page.locator('iframe').count(), 0);
+    assert.equal((await fetch(url + '/api/atl/native/tasks?id=missing')).status, 401);
+    const opened = await page.evaluate(async () => (await fetch('/api/atl/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json());
+    const snapshot = await page.evaluate(async id => (await fetch('/api/atl/native/tasks?id=' + encodeURIComponent(id))).json(), opened.id);
+    assert.deepEqual(snapshot, { project: realProject, tasks: [] });
+    assert.deepEqual(errors, []);
+    console.log('PASS: opt-in native ATL task panel and authenticated snapshot (DSH contract fixture)');
+  } else {
   const frame = page.frameLocator('iframe[title="ATL Control Plane"]');
   await frame.locator('#mobile [data-page="tasks"]').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#atl-project').count(), 0, 'first launch must auto-open without the directory form');
@@ -151,15 +166,24 @@ try {
   assert.equal(unknown.status, 400);
   const external = await fetch(url + '/api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'missing', path: 'https://example.com/' }) });
   assert.equal(external.status, 400);
+  // The native snapshot route is gated by the profile setting; with the
+  // default presentation it must refuse instead of exposing task data.
+  const nativeOff = await fetch(url + '/api/atl/native/tasks?id=missing', { headers: { cookie } });
+  assert.equal(nativeOff.status, 404);
+  assert.match(await nativeOff.text(), /disabled in this profile/);
   assert.deepEqual([...errors, ...errors2, ...errors3], []);
   console.log('PASS: shipped DeepSeek factory, host workspace selection without workspace.json, task persistence, theme sync, remount survival, workspace switching, fresh-profile open, expired panel and external-path rejection (DSH contract fixture)');
+  }
 } finally {
   await browser?.close();
   for (const close of cleanups.reverse()) await close();
   await stopDaemon(realProject).catch(() => {});
   await stopDaemon(realSecondProject).catch(() => {});
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-  fs.rmSync(project, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-  fs.rmSync(secondProject, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-  fs.rmSync(atlHome, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+  // Temp directories are best-effort cleanup: a still-exiting daemon or a
+  // Windows file lock must not fail a passing contract check.
+  for (const dir of [project, secondProject, atlHome]) {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
+    catch (error) { console.warn(`WARN: could not remove ${dir}: ${error.code || error.message}`); }
+  }
 }

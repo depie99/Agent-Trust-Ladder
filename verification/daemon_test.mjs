@@ -119,8 +119,19 @@ try {
   assert.equal(afterStop.alive, false, "owner must be gone after stop");
   saveState(project, loadState(project)); // revision bump, direct write
   assert.equal(hasWrittenState(), true, "bootstrap write after stop must succeed");
-  const revived = await ensureDaemon(project, { waitMs: 30000 });
-  assert.equal(revived.url, first.url, "the URL must be stable across daemon restarts");
+  // Callers that arrive while the owner is still starting serialize on the
+  // start lock. They must be told the owner was reused: a host that hears
+  // "fresh owner" retires every panel it holds for the project.
+  const revived = await Promise.all([
+    ensureDaemon(project, { waitMs: 30000 }),
+    ensureDaemon(project, { waitMs: 30000 }),
+    ensureDaemon(project, { waitMs: 30000 }),
+  ]);
+  for (const [index, status] of revived.entries()) {
+    assert.equal(status.url, first.url, `concurrent ensure ${index}: the URL must be stable across daemon restarts`);
+  }
+  assert.equal(revived.filter((status) => status.reused === false).length, 1, "exactly one concurrent ensure starts the owner");
+  assert.equal(revived.filter((status) => status.reused === true).length, revived.length - 1, "every caller that waited on the start lock must be told the owner was reused");
   await stopDaemon(project);
 
   console.log("PASS: one state owner per project — reuse, stable URL, lease gate, CLI self-heal, serialization, bootstrap fallback");
