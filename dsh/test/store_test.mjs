@@ -36,7 +36,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
 const SNAPSHOT_KEYS = [
   "config", "gates", "healthy", "jobs", "questions", "receipt", "recheck",
-  "rung", "sessionId", "sessionMarker", "toast", "trustTab", "verdict", "version",
+  "rung", "sessionId", "sessionMarker", "toast", "trustTab", "turnReceipt", "verdict", "version",
 ];
 
 function mkRoot() {
@@ -193,7 +193,9 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.trustTab.receipts.length, 1);
     assert.equal(snapshot.trustTab.receipts[0].itemId, "T-002");
     assert.equal(snapshot.trustTab.receipts[0].ok, true);
-    assert.deepEqual(snapshot.trustTab.whyNot, []);
+    // Nothing is missing; the next rung L4 is held by the feature_work ceiling,
+    // and the why-not list says exactly that instead of inventing a gap.
+    assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: the feature_work task-class ceiling is L3" }]);
 
     assert.equal(snapshot.config.surfaces.length, 5);
     assert.deepEqual(snapshot.config.surfaces.map(function (surface) { return surface.id; }),
@@ -219,8 +221,9 @@ test("stale evidence caps the rung at L2 (freshness) and marks every question st
     assert.equal(snapshot.rung.level, 2);
     assert.equal(snapshot.rung.cap, "freshness");
     assert.ok(snapshot.questions.every(function (q) { return q.status === "stale"; }));
-    assert.ok(snapshot.trustTab.whyNot.includes("stale"));
-    assert.ok(snapshot.trustTab.whyNot.includes("lapsed"));
+    assert.equal(snapshot.trustTab.whyNot.length, 1, "one deduplicated reason row");
+    assert.equal(snapshot.trustTab.whyNot[0].status, "stale");
+    assert.match(snapshot.trustTab.whyNot[0].text, /Lapsed: 5 answers/);
     assert.equal(snapshot.trustTab.ladder[4].why, "next \u00b7 5 stale");
   } finally {
     cleanup(root);

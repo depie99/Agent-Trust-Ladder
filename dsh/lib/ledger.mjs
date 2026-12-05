@@ -466,6 +466,13 @@ export class Ledger {
     if (record && record.stale && record.stale.reason) {
       return { stale: true, reason: String(record.stale.reason) };
     }
+    // "7 days or tree change": age is a first-class trigger. It must be tested
+    // before the tree comparison, otherwise a matching hash short-circuits the
+    // TTL and an eight-day-old answer keeps probing as fresh.
+    const ts = Number(entry.ts);
+    if (this.#ttlMs > 0 && Number.isFinite(ts) && this.#now() - ts > this.#ttlMs) {
+      return { stale: true, reason: "age" };
+    }
     const recorded = entry.treeHash === undefined || entry.treeHash === null
       ? null
       : String(entry.treeHash);
@@ -473,10 +480,6 @@ export class Ledger {
       return recorded === currentHash
         ? { stale: false, reason: null }
         : { stale: true, reason: "tree-changed" };
-    }
-    const ts = Number(entry.ts);
-    if (this.#ttlMs > 0 && Number.isFinite(ts) && this.#now() - ts > this.#ttlMs) {
-      return { stale: true, reason: "age" };
     }
     return { stale: false, reason: null };
   }

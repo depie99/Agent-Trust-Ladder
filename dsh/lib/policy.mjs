@@ -100,11 +100,35 @@ export function taskClassForPath(value) {
   return DEFAULT_TASK_CLASS;
 }
 
+// Hosts that apply a patch pass the change as text, not as a file_path. Read the
+// first file the patch names so the gate can say which file it held and apply
+// the path's task class instead of defaulting to feature_work.
+var PATCH_PATH_PATTERNS = [
+  /^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/m,
+  /^\+\+\+ b\/(.+)$/m,
+  /^--- a\/(.+)$/m,
+  /^diff --git a\/(\S+) b\//m,
+];
+
+function pathFromPatchText(text) {
+  if (typeof text !== "string" || text.length === 0) return null;
+  for (var i = 0; i < PATCH_PATH_PATTERNS.length; i += 1) {
+    var match = PATCH_PATH_PATTERNS[i].exec(text);
+    if (match && match[1] && match[1].trim().length > 0) return match[1].trim();
+  }
+  return null;
+}
+
 function pathFromArgs(args) {
   if (!args || typeof args !== "object") return null;
   for (var i = 0; i < PATH_KEYS.length; i += 1) {
     var value = args[PATH_KEYS[i]];
     if (typeof value === "string" && value.length > 0) return value;
+  }
+  var textKeys = ["patch", "diff", "input", "content"];
+  for (var k = 0; k < textKeys.length; k += 1) {
+    var path = pathFromPatchText(args[textKeys[k]]);
+    if (path) return path;
   }
   return null;
 }
@@ -193,7 +217,16 @@ export function rungFor(options) {
   var record = input.record && typeof input.record === "object" ? input.record : null;
   var status = typeof input.status === "string" ? input.status : "none";
   var taskClass = typeof input.taskClass === "string" && TASK_CLASSES[input.taskClass] ? input.taskClass : DEFAULT_TASK_CLASS;
-  var assessed = record ? (parseLevel(record.rung) === null ? 1 : parseLevel(record.rung)) : 0;
+  // An explicit assessed level lets a caller judge the rung from a fresh
+  // verdict instead of the level frozen into the record. A passing recheck is
+  // exactly that case: the evidence is verified now even though the last
+  // recording stored a lower rung.
+  var explicitAssessed = Number.isInteger(input.assessed) && input.assessed >= 0 && input.assessed <= 7
+    ? input.assessed
+    : null;
+  var assessed = explicitAssessed !== null
+    ? explicitAssessed
+    : (record ? (parseLevel(record.rung) === null ? 1 : parseLevel(record.rung)) : 0);
   var ceiling = classCeiling(taskClass);
   var candidates = [{ cap: "class", value: ceiling, detail: taskClass + " ceiling L" + ceiling }];
   var freshness = freshnessBinding(status);

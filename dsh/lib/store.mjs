@@ -112,12 +112,14 @@ function staleness(entry, record, currentTree, nowMs, ttlMs) {
   if (record && record.stale && record.stale.reason) {
     return { stale: true, reason: String(record.stale.reason) };
   }
+  // Mirror of P1 Ledger#staleness: age is checked before the tree comparison so
+  // a matching hash cannot short-circuit "7 days or tree change".
+  var ts = Number(entry.ts);
+  if (ttlMs > 0 && Number.isFinite(ts) && nowMs - ts > ttlMs) return { stale: true, reason: "age" };
   var recorded = entry.treeHash === undefined || entry.treeHash === null ? null : String(entry.treeHash);
   if (recorded && currentTree) {
     return recorded === String(currentTree) ? { stale: false, reason: null } : { stale: true, reason: "tree-changed" };
   }
-  var ts = Number(entry.ts);
-  if (ttlMs > 0 && Number.isFinite(ts) && nowMs - ts > ttlMs) return { stale: true, reason: "age" };
   return { stale: false, reason: null };
 }
 
@@ -273,14 +275,16 @@ function toastFor(events, nowMs) {
   var payload = end.payload && typeof end.payload === "object" ? end.payload : {};
   var item = typeof end.item === "string" ? end.item : "receipt";
   var tree = shortTree(payload.treeHash);
+  // A recheck that could not hash the tree must not read "failed on unavailable".
+  var onTree = tree && tree !== "unavailable" ? " on " + tree : "";
   if (payload.ok === true) {
     var by = typeof payload.by === "string" && payload.by.length > 0 ? payload.by : "ATL";
     var earned = typeof payload.earnedLabel === "string" ? payload.earnedLabel : "the earned rung";
     var scope = typeof payload.scope === "string" && payload.scope.length > 0 ? payload.scope : "the workspace";
-    return { text: "Receipt " + item + " verified on " + tree + " \u00b7 " + by + " earns " + earned + " on " + scope, tone: "success" };
+    return { text: "Receipt " + item + " verified" + onTree + " \u00b7 " + by + " earns " + earned + " on " + scope, tone: "success" };
   }
   var detail = typeof payload.detail === "string" && payload.detail.length > 0 ? payload.detail : "the verifier did not pass";
-  return { text: "Receipt " + item + " failed on " + tree + " \u00b7 " + detail, tone: "error" };
+  return { text: "Receipt " + item + " failed" + onTree + " \u00b7 " + detail, tone: "error" };
 }
 
 function statusFor(record, questions, events) {
@@ -370,6 +374,7 @@ function emptyProjection(options) {
     questions: [],
     gates: [],
     recheck: null,
+    turnReceipt: null,
     receipt: null,
     sessionMarker: { pendingGate: false, idle: true },
     jobs: [],
@@ -396,11 +401,43 @@ export function buildSnapshot(options) {
   var itemId = selectItemId(state, events, sessionId);
   var record = itemId ? items[itemId] : null;
   var questions = record ? readQuestions(record, { treeHash: treeHash, now: nowMs, ttlMs: ttlMs }) : [];
+  // A failed recheck that names the question it failed marks that row failed:
+  // the client already renders `data-status="failed"` rows red and prints their
+  // answer as the next action, so the server is the missing half of that contract.
+  var lastRecheckEnd = lastEventOfType(events, "recheck-end");
+  if (lastRecheckEnd && lastRecheckEnd.payload && lastRecheckEnd.payload.ok === false
+    && typeof lastRecheckEnd.payload.question === "string") {
+    for (var fq = 0; fq < questions.length; fq += 1) {
+      if (questions[fq].key === lastRecheckEnd.payload.question && questions[fq].status !== "missing") {
+        questions[fq].status = "failed";
+      }
+    }
+  }
   var missing = questions.filter(function (q) { return q.status === "missing"; }).map(function (q) { return q.key; });
   var stale = questions.filter(function (q) { return q.status === "stale"; }).map(function (q) { return q.key; });
+  var failedKeys = questions.filter(function (q) { return q.status === "failed"; }).map(function (q) { return q.key; });
   var status = statusFor(record, questions, events);
   var rung = computeRung(record, status, opts.config);
   var recheck = recheckState(events);
+  // The chat card is the receipt of the last recheck (a frozen story), while
+  // verdict/questions above stay live for the Trust tab. Without this the card
+  // collapsed to 0 of 5 the moment the approved edit changed the tree.
+  var turnReceipt = null;
+  if (lastRecheckEnd && lastRecheckEnd.payload && typeof lastRecheckEnd.payload === "object") {
+    var rp = lastRecheckEnd.payload;
+    turnReceipt = {
+      itemId: lastRecheckEnd.item || null,
+      ok: rp.ok === true,
+      detail: typeof rp.detail === "string" && rp.detail ? rp.detail : null,
+      question: typeof rp.question === "string" && rp.question ? rp.question : null,
+      treeHash: rp.treeHash ? shortTree(rp.treeHash) : null,
+      passed: finiteNumber(rp.passed, null),
+      total: finiteNumber(rp.total, EVIDENCE_QUESTIONS.length),
+      questions: Array.isArray(rp.questions) && rp.questions.length > 0 ? rp.questions : null,
+      at: Number.isFinite(lastRecheckEnd.ts) ? lastRecheckEnd.ts : null,
+      earnedLabel: typeof rp.earnedLabel === "string" ? rp.earnedLabel : null,
+    };
+  }
   var pending = gateEvents(events);
 
   var gates = [];
@@ -409,15 +446,32 @@ export function buildSnapshot(options) {
     var gateEvent = pending[gateItem];
     var gatePayload = gateEvent.payload && typeof gateEvent.payload === "object" ? gateEvent.payload : {};
     if (gatePayload.status !== "pending") continue;
+    // The approval card's detail slot needs the change itself, not just a
+    // label: the path, the missing question and the preview lines ride the
+    // gate event and are projected here.
+    var gatePath = typeof gatePayload.path === "string" ? gatePayload.path : null;
     gates.push({
       kind: "gate",
       itemId: gateItem,
-      title: "edit " + shortPath(gatePayload.path, root),
-      missing: [],
-      stale: [],
+      title: "edit " + shortPath(gatePath, root),
+      path: gatePath,
+      missing: gateItem === itemId ? missing : [],
+      stale: gateItem === itemId ? stale : [],
+      failed: gateItem === itemId ? failedKeys : [],
       why: "needs L" + String(finiteNumber(gatePayload.needs, policy.EDIT_REQUIRED_LEVEL)),
+      needs: finiteNumber(gatePayload.needs, policy.EDIT_REQUIRED_LEVEL),
+      earned: finiteNumber(gatePayload.earned, null),
+      earnedLabel: typeof gatePayload.earnedLabel === "string" ? gatePayload.earnedLabel : null,
+      reason: typeof gatePayload.reason === "string" ? gatePayload.reason : null,
+      preview: typeof gatePayload.preview === "string" ? gatePayload.preview : null,
     });
   }
+  // A pending gate the earned rung now covers is moot: the next call would be
+  // allowed, so the blocking surfaces must not keep saying "holding ... needs L3"
+  // after L3 is earned. The record stays in the projection (audit + /gates).
+  gates.forEach(function (gate) {
+    gate.covered = Number.isFinite(gate.needs) && gate.needs <= rung.level;
+  });
   for (var evidenceItem in items) {
     if (!Object.prototype.hasOwnProperty.call(items, evidenceItem)) continue;
     if (pending[evidenceItem]) continue;
@@ -440,9 +494,13 @@ export function buildSnapshot(options) {
     return String(a.itemId).localeCompare(String(b.itemId));
   });
 
-  var passed = Math.max(0, EVIDENCE_QUESTIONS.length - missing.length - stale.length);
+  var passed = Math.max(0, EVIDENCE_QUESTIONS.length - missing.length - stale.length - failedKeys.length);
+  var dayMs = 24 * 60 * 60 * 1000;
   var newestTs = record ? newestEvidenceTs(record) : 0;
-  var ageDays = newestTs > 0 ? Math.floor((nowMs - newestTs) / (24 * 60 * 60 * 1000)) : null;
+  var ageDays = newestTs > 0 ? Math.floor((nowMs - newestTs) / dayMs) : null;
+  // The receipt's currency: a physical remaining-life number for the strip.
+  var staleDays = Math.max(1, Math.round(ttlMs / dayMs));
+  var expiresInDays = newestTs > 0 ? Math.max(0, Math.ceil((newestTs + ttlMs - nowMs) / dayMs)) : null;
   var displayTree = null;
   if (treeHash) {
     displayTree = shortTree(treeHash);
@@ -456,23 +514,55 @@ export function buildSnapshot(options) {
     title: record && record.title ? String(record.title) : null,
     status: record ? status : "none",
     passed: record ? passed : 0,
+    by: record && record.by ? record.by : null,
+    scope: record && record.scope ? record.scope : null,
     total: EVIDENCE_QUESTIONS.length,
     treeHash: record ? displayTree : null,
     ageDays: record ? ageDays : null,
+    staleDays: staleDays,
+    expiresInDays: record ? expiresInDays : null,
   };
 
   var trustTab = null;
   if (record) {
+    // Structured and one row per distinct reason: the previous plain-string
+    // list reached the client as three identical "stale" labels because the
+    // renderer read reason.status off each string.
     var whyNot = [];
-    if (missing.length > 0) whyNot.push("missing evidence");
-    if (stale.length > 0) whyNot.push("stale");
-    if (questions.some(function (q) { return q.reason === "age"; })) whyNot.push("lapsed");
-    if (questions.some(function (q) { return q.reason === "tree-changed"; })) whyNot.push("drift");
+    function addWhy(status, text) {
+      if (!whyNot.some(function (entry) { return entry.text === text; })) {
+        whyNot.push({ status: status, text: text });
+      }
+    }
+    if (missing.length > 0) {
+      addWhy("missing", "Missing evidence: " + missing.join(", ") + " not recorded");
+    }
+    if (failedKeys.length > 0) {
+      addWhy("failed", "Failed recheck: " + failedKeys.join(", "));
+    }
+    if (stale.length > 0) {
+      var drift = questions.filter(function (q) { return q.reason === "tree-changed"; }).length;
+      var lapsed = questions.filter(function (q) { return q.reason === "age"; }).length;
+      if (drift > 0) addWhy("stale", "Drift: " + drift + (drift === 1 ? " answer was recorded" : " answers were recorded") + " on an older tree");
+      if (lapsed > 0) addWhy("stale", "Lapsed: " + lapsed + (lapsed === 1 ? " answer is older than the " : " answers are older than the ") + Math.round(ttlMs / (24 * 60 * 60 * 1000)) + "-day window");
+      if (drift === 0 && lapsed === 0) addWhy("stale", "Stale: " + stale.length + " answers must be re-recorded");
+    }
+    var blocked = stale.length + missing.length + failedKeys.length;
+    if (blocked === 0 && rung.level < 7) {
+      // Nothing is missing: the next rung is held by a cap, not by evidence.
+      addWhy("held", rung.cap === "class"
+        ? "Held: the " + String(rung.taskClass) + " task-class ceiling is " + rung.label
+        : "Held: " + String(rung.cap) + " cap at " + rung.label);
+    }
     var ladder = policy.LEVELS.slice().reverse().map(function (level) {
       var earned = level.level <= rung.level;
       var why;
-      if (earned) why = "earned here";
-      else if (level.level === rung.level + 1) why = "next \u00b7 " + String(stale.length || missing.length || 1) + " " + (stale.length > 0 ? "stale" : "missing");
+      if (earned) why = "";
+      else if (level.level === rung.level + 1) {
+        if (blocked > 0) why = "next \u00b7 " + String(blocked) + " " + (stale.length > 0 ? "stale" : missing.length > 0 ? "missing" : "failed");
+        else if (rung.cap === "class") why = "next \u00b7 class ceiling";
+        else why = "next \u00b7 " + String(rung.cap) + " cap";
+      }
       else why = "held";
       return { level: level.level, label: level.label, name: level.name, earned: earned, why: why };
     });
@@ -519,6 +609,7 @@ export function buildSnapshot(options) {
     questions: record ? questions.map(function (q) { return { key: q.key, label: q.label, status: q.status, answer: q.answer, facts: q.facts }; }) : [],
     gates: gates,
     recheck: recheck,
+    turnReceipt: turnReceipt,
     receipt: record ? { itemId: itemId, href: "/api/atl/trust/receipt?item=" + encodeURIComponent(itemId) } : null,
     sessionMarker: { pendingGate: gates.some(function (gate) { return gate.kind === "gate"; }), idle: !recheck && !gates.some(function (gate) { return gate.kind === "gate"; }) },
     jobs: jobs,

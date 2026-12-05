@@ -116,6 +116,23 @@ test("classify maps write/edit tools to an editable action that needs L3", funct
 
   const destructive = classify({ toolName: "bash", args: { command: "git push --force origin main" } });
   assert.equal(destructive.irreversible, true);
+
+  // Hosts that apply patches pass the change as text: the gate must name the
+  // file (not "the workspace") and classify it by that path.
+  const patch = classify({
+    toolName: "apply_patch",
+    args: { input: "*** Begin Patch\n*** Update File: src/slug.mjs\n@@\n-x\n+y\n*** End Patch" },
+  });
+  assert.equal(patch.action, "edit");
+  assert.equal(patch.path, "src/slug.mjs");
+  assert.equal(patch.taskClass, "feature_work");
+
+  const unified = classify({
+    toolName: "apply_patch",
+    args: { patch: "diff --git a/db/migrations/001.sql b/db/migrations/001.sql\n--- a/db/migrations/001.sql\n+++ b/db/migrations/001.sql" },
+  });
+  assert.equal(unified.path, "db/migrations/001.sql");
+  assert.equal(unified.taskClass, "migrations");
 });
 
 test("policy rungFor caps stale evidence at L2 (freshness) and keeps fresh L3", function () {
@@ -210,9 +227,13 @@ test("S2: stale receipt, recheck fails (missing evidence) -> ask with localized 
     assert.equal(typeof decision.reason, "string");
     assert.ok(decision.displayReason && typeof decision.displayReason === "object");
     assert.equal(typeof decision.displayReason.en, "string");
-    assert.match(decision.displayReason.en, /needs L3/);
+    assert.match(decision.displayReason.en, /Needs L3/);
     assert.match(decision.reason, /Rowan/);
-    assert.match(decision.reason, /Recheck of T-002 failed/);
+    // P6: the reason names what was held, what is missing, and what unblocks it.
+    assert.match(decision.reason, /^Held: /);
+    assert.match(decision.reason, /Missing: /);
+    assert.match(decision.reason, /Unblock: /);
+    assert.match(decision.reason, /last recheck failed: missing evidence/);
     assert.match(decision.reason, /missing evidence/);
     assert.equal(jobs.specs.length, 1);
   } finally {
@@ -360,6 +381,7 @@ test("startRecheck returns a job id synchronously and runRecheck awaits the same
     const jobs = fakeJobs();
     const started = startRecheck("T-002", { root: root, now: T0 + 8 * DAY, ctx: { jobs: jobs } });
     assert.equal(started.jobId, "job-1");
+    assert.equal(jobs.specs[0].spec.owner, undefined, "an owned job would inject a completion notice into the agent turn");
     assert.equal(started.label, "atl verify T-002");
     const verdict = await started.done;
     assert.equal(verdict.ok, true);
@@ -369,6 +391,146 @@ test("startRecheck returns a job id synchronously and runRecheck awaits the same
     const evidence = ledger.evidence("T-002");
     assert.equal(evidence.length, 5);
     assert.ok(evidence.every(function (entry) { return entry.stale === false; }));
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a passing recheck promotes a stale L2 receipt to L3 and persists it", async function () {
+  // The vision's central loop: record L2, let the tree/clock go stale, recheck,
+  // and the same edit must be allowed now — and the rung must stick, or every
+  // following edit re-asks.
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" });
+    const jobs = fakeJobs();
+    const first = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "src/app.js" },
+      root: root,
+      sessionId: "s1",
+      now: T0 + 8 * DAY,
+      ctx: { jobs: jobs },
+    });
+    assert.deepEqual(first, { kind: "allow" });
+    assert.equal(jobs.specs.length, 1);
+    const ledger = openLedger({ root: root, now: function () { return T0 + 8 * DAY; }, ttlMs: 7 * DAY });
+    assert.equal(ledger.read().state.items["T-002"].rung, 3, "the promoted rung is stored");
+    const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: T0 + 8 * DAY });
+    assert.equal(snapshot.verdict.status, "verified");
+    assert.equal(snapshot.rung.level, 3);
+
+    const second = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "src/app.js" },
+      root: root,
+      sessionId: "s1",
+      now: T0 + 8 * DAY,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(second, undefined, "the promoted rung covers the next edit without another recheck");
+    assert.equal(jobs.specs.length, 1, "no second recheck was started");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a passing recheck still asks when the task-class ceiling holds it below the edit rung", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" });
+    const decision = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "db/migrations/001.sql" },
+      root: root,
+      sessionId: "s1",
+      now: T0 + 8 * DAY,
+    });
+    assert.equal(decision.kind, "ask");
+    assert.match(decision.reason, /ceiling holds this work at L2/);
+    assert.doesNotMatch(decision.reason, /no evidence covers this change/, "the answers are verified; the cap is the reason");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("the gate preview carries the proposed lines for the approval card", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2", answers: 2 });
+    const decision = await evaluateGate({
+      toolName: "edit",
+      args: { file_path: "src/slug.mjs", old_string: "return raw;", new_string: "return raw.toLowerCase();" },
+      root: root,
+      sessionId: "s1",
+      now: T0 + 8 * DAY,
+    });
+    assert.equal(decision.kind, "ask");
+    assert.doesNotMatch(decision.reason, /Proposed change:/, "the host already shows the edit; a pasted diff collapses into an unreadable paragraph");
+    assert.equal(typeof decision.preview, "string");
+    assert.match(decision.preview, /- return raw;/);
+    assert.match(decision.preview, /\+ return raw\.toLowerCase\(\);/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("verified evidence never asks for an edit, even when the stored rung lags", async function () {
+  // Seeded L2 with five fresh answers: the gate must allow without a recheck and
+  // reconcile the stored rung, not hold an edit the evidence already covers.
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" });
+    const jobs = fakeJobs();
+    const decision = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "src/app.js" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(decision, undefined, "verified evidence covers the edit");
+    assert.equal(jobs.specs.length, 0, "no recheck is needed");
+    const ledger = openLedger({ root: root, now: function () { return T0; }, ttlMs: 7 * DAY });
+    assert.equal(ledger.read().state.items["T-002"].rung, 3, "the stored rung was reconciled");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a standalone passing recheck promotes the stored rung without a gate", async function () {
+  // The /verify button and the dashboard run the recheck directly. Verified
+  // evidence must move the rung there too, or the next edit asks again.
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" });
+    const verdict = await runRecheck("T-002", { root: root, now: T0 + 8 * DAY });
+    assert.equal(verdict.ok, true);
+    const ledger = openLedger({ root: root, now: function () { return T0 + 8 * DAY; }, ttlMs: 7 * DAY });
+    assert.equal(ledger.read().state.items["T-002"].rung, 3, "the recheck stored the earned rung");
+    const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: T0 + 8 * DAY });
+    assert.equal(snapshot.rung.level, 3);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("the frozen turn receipt uses the recheck clock, not wall time", async function () {
+  const root = mkRoot();
+  const past = T0 - 30 * DAY;
+  try {
+    await seed({ root: root, now: past });
+    const verdict = await runRecheck("T-002", { root: root, now: past });
+    assert.equal(verdict.ok, true);
+    const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: past });
+    assert.ok(snapshot.turnReceipt, "the recheck freezes a receipt");
+    assert.equal(snapshot.turnReceipt.questions.length, 5);
+    assert.ok(
+      snapshot.turnReceipt.questions.every(function (row) { return row.status === "ok"; }),
+      "answers just re-proved at the recheck clock are fresh even if that clock is a month old",
+    );
+    assert.equal(snapshot.turnReceipt.passed, 5);
   } finally {
     cleanup(root);
   }

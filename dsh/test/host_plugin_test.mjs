@@ -266,7 +266,7 @@ test("S2 through the plugin: a failing recheck asks with a localized displayReas
     assert.equal(result.nextCalls, 0);
     assert.equal(typeof result.decision.displayReason, "object");
     assert.equal(typeof result.decision.displayReason.en, "string");
-    assert.match(result.decision.displayReason.en, /needs L3/);
+    assert.match(result.decision.displayReason.en, /Needs L3/);
     assert.equal(ctx.jobs.specs.length, 1);
   } finally {
     cleanup(root);

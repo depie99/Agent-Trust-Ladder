@@ -395,6 +395,24 @@ test("evidence without a tree hash goes stale after the TTL", async () => {
   }
 });
 
+test("tree-bound evidence still ages out after the TTL", async () => {
+  const root = mkRepo();
+  let clock = 1000;
+  try {
+    const ledger = openLedger({ root: root, now: () => clock, ttlMs: 30000 });
+    await ledger.recordEvidence({ item: "T-AGE", question: "why", answer: "because" });
+    const fresh = ledger.evidence("T-AGE")[0];
+    assert.equal(typeof fresh.treeHash, "string", "the evidence is tree-bound");
+    assert.equal(fresh.stale, false);
+    clock += 30001;
+    const aged = ledger.evidence("T-AGE")[0];
+    assert.equal(aged.stale, true, "a matching tree hash must not short-circuit the age check");
+    assert.equal(aged.reason, "age");
+  } finally {
+    cleanup(root);
+  }
+});
+
 test("setRung records a rung without evidence and verify leaves it unchanged", async () => {
   const root = mkTmp();
   try {
