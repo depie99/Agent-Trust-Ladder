@@ -55,7 +55,7 @@ client registers. A DSH profile resolves a bundle row's bare name through the pa
 
 ## 3. Build the installable package
 
-From the workspace root (`/home/zerobyte/ATL`):
+From your workspace root (the directory that contains `Agent-Trust-Ladder/`):
 
 ```sh
 node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
@@ -136,7 +136,7 @@ services it registers nothing (fail quiet), so a wrong row can never break the b
 
 ```sh
 cd "$SEED_ROOT"   # the host roots the ATL ledger at its working directory
-DSH_HOME=$HOME_DIR node /home/zerobyte/ATL/.local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js \
+DSH_HOME=$HOME_DIR node "$WORKSPACE/.local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js" \
   web --no-open --port <free-port>   # 0.2.3-alpha.3 prints the bound URL and the token
 ```
 
@@ -151,7 +151,7 @@ are host `ctx.connection.fetch` routes behind that same fence:
 
 | Route | Method | Behaviour |
 |---|---|---|
-| `/api/atl/trust/snapshot?session=<id>` | GET | `200 application/json`, `cache-control: no-store`; the store projection `{healthy, version:1, rung, verdict, questions, gates, recheck, receipt, config, ...}` |
+| `/api/atl/trust/snapshot?session=<id>` | GET | `200 application/json`, `cache-control: no-store`; the store projection `{healthy, version:1, rung, verdict, questions, gates, recheck, turnReceipt, receipt, config, ...}` |
 | `/api/atl/trust/action` | POST | `{action:"recheck"\|"select-item"\|"toggle", ...}`; recheck starts a `ctx.jobs` job |
 | `/api/atl/trust/receipt` | GET | receipt detail for an item |
 
@@ -198,7 +198,7 @@ carries exactly five rows; the fourth is the stretch row and is tagged `stretch`
 | # | key | Label (rendered) | Description | Slot | Default |
 |---|---|---|---|---|---|
 | 1 | `verdict` | Verdict in chat | Verdict card after each finished turn | `conversation.chat.turnTail` | on |
-| 2 | `gate` | ATL gate | Asks before calls above the earned rung; rechecks stale evidence first | `tools/pre-execute · conversation.input.left` | on |
+| 2 | `gate` | ATL gate | Asks before calls above the earned rung; rechecks stale evidence first; renders the proposed change inside the host approval card | `tools/pre-execute · conversation.input.left · conversation.approval.detail` | on |
 | 3 | `panel` | Session panel section | Trust section, indicator mark and row details | `conversation.session.panel.*` | on |
 | 4 | `pins` | **Evidence pins and PR gate (stretch)** | Experimental forge slots; needs Change requests & worktrees | `forge.diff.line.annotation · card.actions` | off (stretch) |
 | 5 | `tuiField` | TUI footer field | ATL field in the dsh-TUI footer | `tuiStatus.setField` | on |
@@ -257,7 +257,7 @@ Two further behaviours keep the run deterministic:
 - The DOM step dismisses the host's first-run **Preview Notice** dialog, which otherwise intercepts
   pointer events on the sidebar.
 
-Verified run (2026-12-04, workspace `/home/zerobyte/ATL`, host `0.2.3-alpha.3`):
+Verified run (2026-12-05, host `0.2.3-alpha.3`, Node 24.16.0):
 
 ```text
 PASS preconditions: builder, alpha.3 CLI, prepared DSH_HOME, Node v22.23.2
