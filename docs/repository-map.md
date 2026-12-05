@@ -153,6 +153,8 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/docs-refresh-verification.md](../docs/docs-refresh-verification.md) | Documentation verification record. |
 | [docs/documentation.html](../docs/documentation.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/documentation.md](../docs/documentation.md) | Documentation workflow. |
+| [docs/dsh-trust-security.html](../docs/dsh-trust-security.html) | Generated public route; edit its Markdown source in docs/site.json. |
+| [docs/dsh-trust-security.md](../docs/dsh-trust-security.md) | DSH trust bundle security model. |
 | [docs/dsh-trust-surfaces.md](../docs/dsh-trust-surfaces.md) | ATL native DSH trust surfaces - install, config, verification. |
 | [docs/execution-reports.html](../docs/execution-reports.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/execution-reports.md](../docs/execution-reports.md) | Execution & resources report. |

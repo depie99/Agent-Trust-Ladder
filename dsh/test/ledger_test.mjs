@@ -752,3 +752,19 @@ test("lockInfo reports a live holder in another process without stealing it", as
     cleanup(root);
   }
 });
+
+test("ledger refuses a symlinked .trust directory instead of writing outside the root", async function () {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "atl-ledger-symlink-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "atl-ledger-outside-"));
+  try {
+    fs.symlinkSync(outside, path.join(root, ".trust"));
+    assert.throws(
+      () => openLedger({ root: root, now: () => 1000 }),
+      (error) => error instanceof StateError && /symlink/i.test(error.message),
+    );
+    assert.equal(fs.existsSync(path.join(outside, "manager")), false, "no write escaped through the symlink");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

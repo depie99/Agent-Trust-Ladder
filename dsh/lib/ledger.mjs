@@ -122,7 +122,37 @@ function ensureItem(state, id, ts) {
   return record;
 }
 
-function writeJsonAtomic(file, value) {
+function assertSafeDir(root, dir) {
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(root);
+  } catch (error) {
+    // A root that does not exist yet cannot be redirected; the write creates it.
+    if (error && error.code === "ENOENT") return;
+    throw error;
+  }
+  const rel = path.relative(realRoot, dir);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new StateError("ledger directory escapes the workspace root: " + dir);
+  }
+  let current = realRoot;
+  for (const part of rel.split(path.sep)) {
+    if (!part) continue;
+    current = path.join(current, part);
+    let stat = null;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (error) {
+      // A missing component is safe: nothing exists yet to redirect the write.
+      return;
+    }
+    if (stat.isSymbolicLink()) throw new StateError("ledger path component is a symlink: " + current);
+    if (!stat.isDirectory()) throw new StateError("ledger path component is not a directory: " + current);
+  }
+}
+
+function writeJsonAtomic(file, value, root) {
+  if (root) assertSafeDir(root, path.dirname(file));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
   const body = JSON.stringify(value, null, 2) + NL;
@@ -311,7 +341,7 @@ export class Ledger {
           );
           continue;
         }
-        writeJsonAtomic(this.#paths.state, next);
+        writeJsonAtomic(this.#paths.state, next, this.#paths.root);
         return { state: next, revision: next.revision };
       } finally {
         lock.release();
@@ -329,6 +359,7 @@ export class Ledger {
     const input = event && typeof event === "object" && !Array.isArray(event) ? event : {};
     const lock = acquireLock(this.#paths.lock, { ttlMs: this.#ttlMs, now: this.#now });
     try {
+      assertSafeDir(this.#paths.root, this.#paths.dir);
       fs.mkdirSync(this.#paths.dir, { recursive: true });
       let text = EMPTY;
       try {
@@ -795,7 +826,7 @@ export class Ledger {
       ts: this.#now(),
       markdown,
     };
-    writeJsonAtomic(this.#paths.receipt, payload);
+    writeJsonAtomic(this.#paths.receipt, payload, this.#paths.root);
     return {
       path: this.#paths.receipt,
       tree_hash: currentHash,
@@ -826,8 +857,10 @@ export function openLedger(options = {}) {
   }
   const now = typeof options.now === "function" ? options.now : () => Date.now();
   const ttlMs = Number.isFinite(options.ttlMs) ? options.ttlMs : 30000;
+  const resolvedRoot = path.resolve(root);
+  assertSafeDir(resolvedRoot, path.join(resolvedRoot, ".trust"));
   return new Ledger({
-    root: path.resolve(root),
+    root: resolvedRoot,
     mode,
     now,
     ttlMs,

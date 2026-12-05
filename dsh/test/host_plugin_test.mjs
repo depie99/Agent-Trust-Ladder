@@ -398,6 +398,9 @@ test("commands return the documented result shape and exact SPEC strings", async
 test("apply never throws when the host lacks every optional service", function () {
   const bare = {};
   assert.doesNotThrow(function () { apply(bare, {}); });
+  assert.doesNotThrow(function () { apply(bare, null); });
+  assert.doesNotThrow(function () { apply(bare, "not-a-config"); });
+  assert.doesNotThrow(function () { apply(bare, { root: 42, gate: "yes", pins: [] }); });
   const noCommands = { on: function () { return function () {}; }, connection: { fetch: { register: function () { return function () {}; } } }, jobs: null };
   assert.doesNotThrow(function () { apply(noCommands, {}); });
 });

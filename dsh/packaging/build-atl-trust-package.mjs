@@ -38,7 +38,7 @@ const requireFromAtl = createRequire(path.join(atlRoot, 'package.json'));
 const esbuild = requireFromAtl('esbuild');
 
 export const PACKAGE_NAME = '@depie99/atl-trust-dsh';
-export const PACKAGE_VERSION = '0.9.5';
+export const PACKAGE_VERSION = '0.9.6';
 export const HOST_ROW_ID = 'atl-trust';
 const CLIENT_SOURCE = path.join(atlRoot, 'plugins/atl-trust-client.mjs');
 const HOST_SOURCE = path.join(atlRoot, 'plugins/atl-trust-host.mjs');
@@ -152,7 +152,7 @@ export function buildPackage(options) {
       './client': './client.js',
       './selectors': './dsh/web/selectors.mjs',
     },
-    engines: { dsh: '>=0.2.3-alpha.3 <0.3.0' },
+    engines: { node: '>=22', dsh: '>=0.2.3-alpha.3 <0.3.0' },
     dsh: {
       bundle: { patch: './cordis.patch.yml' },
       client: {

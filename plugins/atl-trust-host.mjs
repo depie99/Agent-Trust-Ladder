@@ -151,20 +151,26 @@ function makeLogger() {
 }
 
 export function apply(ctx, rawConfig) {
-  const config = normalizeConfig(rawConfig);
   const logOnce = makeLogger();
-  const previewRoots = readPreviewRoots();
-  const root = function () {
-    if (config.root && config.root.length > 0) return config.root;
-    try {
-      return process.cwd();
-    } catch (error) {
-      return "";
-    }
-  };
-  registerGate(ctx, config, root, logOnce);
-  registerRoutes(ctx, config, root, logOnce, previewRoots);
-  registerCommands(ctx, config, root, logOnce);
+  // A bundle must never take the host down: anything that throws here is logged
+  // once and the host keeps booting without the ATL surfaces (fail quiet).
+  try {
+    const config = normalizeConfig(rawConfig);
+    const previewRoots = readPreviewRoots();
+    const root = function () {
+      if (config.root && config.root.length > 0) return config.root;
+      try {
+        return process.cwd();
+      } catch (error) {
+        return "";
+      }
+    };
+    registerGate(ctx, config, root, logOnce);
+    registerRoutes(ctx, config, root, logOnce, previewRoots);
+    registerCommands(ctx, config, root, logOnce);
+  } catch (error) {
+    logOnce("apply", error);
+  }
 }
 
 // ---- R07/R08: the tools/pre-execute participant ---------------------------
