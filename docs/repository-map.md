@@ -29,9 +29,9 @@ Harness adapters and full-runtime distribution contracts.
 
 | File | Purpose |
 |---|---|
-| [plugins/atl-trust-client.mjs](../plugins/atl-trust-client.mjs) | atl trust client: source/configuration for its containing feature. |
-| [plugins/atl-trust-host.mjs](../plugins/atl-trust-host.mjs) | ============================================================================ |
-| [plugins/atl-trust-tui.mjs](../plugins/atl-trust-tui.mjs) | atl trust tui: source/configuration for its containing feature. |
+| [plugins/atl-trust-client.mjs](../plugins/atl-trust-client.mjs) | ATL DSH web client bundle: chat turn verdict, approval detail, session panel section, settings card. |
+| [plugins/atl-trust-host.mjs](../plugins/atl-trust-host.mjs) | ATL DSH host plugin: pre-execute gate, recheck job, snapshot/action/receipt routes, /trust /verify /gates. |
+| [plugins/atl-trust-tui.mjs](../plugins/atl-trust-tui.mjs) | ATL dsh-TUI bundle layer: verdict renderer, footer field, status line, and the /trust and /verify scenes. |
 | [plugins/deepseek-client.mjs](../plugins/deepseek-client.mjs) | dsh unmounts the keyed main slot on every tab switch and remounts it on return, |
 | [plugins/deepseek-frame.mjs](../plugins/deepseek-frame.mjs) | Runs inside the same-origin DSH frame; all ATL traffic uses the authenticated |
 | [plugins/deepseek-host.mjs](../plugins/deepseek-host.mjs) | Host-native UI for DeepSeek Harness (issue #34): reuse the host's own |
