@@ -927,7 +927,7 @@ async function handlePlanEndpoint(root, res, pathname, req, seam = {}) {
         const reviewed = draft.review?.source_revision || draft.artifact.review?.source_revision;
         if (!reviewed?.current || current.remote_id !== reviewed.remote_id || current.revision !== reviewed.revision) throw new Error("Imported source revision changed after review; reconcile the task and review the plan again");
       }
-      const approved = approvePlanDraft(root, draft, { sourceRevisionCurrent: Boolean(draft.source_task_id), expectedRevision: payload.expectedRevision });
+      const approved = approvePlanDraft(root, draft, { sourceRevisionCurrent: Boolean(draft.source_task_id), expectedRevision: payload.expectedRevision, backlogOnly: payload.backlogOnly === true });
       return json(res, 200, { ok: true, approved: { queueId: approved.queueId, taskIds: approved.taskIds, created: approved.created, draft: draftResponse(approved.draft, root) } });
     } catch (error) { return json(res, 409, { ok: false, error: error.message }); }
   }

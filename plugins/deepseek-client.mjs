@@ -10,7 +10,7 @@ export const inject = ['slots', 'layout', 'sidebarRightTabs'];
 let livePanel = null;
 
 function rememberPanel(value) {
-  livePanel = { id: value.id, project: value.project };
+  livePanel = { id: value.id, project: value.project, nativePanel: value.nativePanel === true };
 }
 function recallPanel() { return livePanel; }
 function forgetPanel() {
@@ -57,14 +57,16 @@ export function AtlPanel() {
     // plane that died while hidden is re-spawned under a fresh id.
     if (restored.current) return;
     restored.current = true;
-    const attachedId = recallPanel()?.id ?? null;
+    const attached = recallPanel();
+    const attachedId = attached?.id ?? null;
+    const attachedPresentation = attached?.nativePanel;
     setBusy(true);
-    openProject('').then(result => { if (result.id !== attachedId) setPanel(result); }).catch(failure => { if (!recallPanel()) setError(failure.message); }).finally(() => { setBusy(false); setAuto(false); });
+    openProject('').then(result => { if (result.id !== attachedId || result.nativePanel !== attachedPresentation) setPanel(result); }).catch(failure => { if (!recallPanel()) setError(failure.message); }).finally(() => { setBusy(false); setAuto(false); });
   }, []);
   const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', color: 'inherit', background: 'transparent', cursor: 'pointer' };
   if (panel) return h('section', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, padding: '8px 16px', flexShrink: 0 } }, h('strong', null, 'ATL'), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }, title: panel.project }, panel.project), h('button', { type: 'button', style: buttonStyle, onClick: () => { forgetPanel(); setPanel(null); setProject(''); setError(''); } }, 'Change project')),
-    h('iframe', { title: 'ATL Control Plane', src: new URL(`api/atl/view?id=${encodeURIComponent(panel.id)}`, document.baseURI).href, style: { border: 0, width: '100%', flex: 1, minHeight: 400 }, allow: 'clipboard-write' }));
+    panel.nativePanel ? h(AtlTasksTab, { panel }) : h('iframe', { title: 'ATL Control Plane', src: new URL(`api/atl/view?id=${encodeURIComponent(panel.id)}`, document.baseURI).href, style: { border: 0, width: '100%', flex: 1, minHeight: 400 }, allow: 'clipboard-write' }));
   // First launch never sees the directory setup: the workspace opens itself.
   // The form remains only as the explicit "Change project" path and as the
   // fallback when automatic opening fails.
@@ -116,6 +118,7 @@ function AtlConfig(ctx) {
     }).then(() => { setBindingNote(`Provider binding saved: ${chosen}`); loadBinding(); }).catch(error => setBindingNote(error.message));
   };
   const items = report ? [
+    ['Native task panel', report.nativePanel ? 'Enabled in this profile' : 'Control Plane panel (interactive)'],
     ['Commands', Array.isArray(report.commands) ? report.commands.join(', ') || 'Unavailable' : 'Unavailable'],
     ['Directory picker', report.directoryPicker ? 'Available' : 'Unavailable'],
     ['Jobs', report.jobs ? 'Available' : 'Unavailable'],
@@ -145,25 +148,29 @@ function AtlConfig(ctx) {
 }
 
 function AtlTasksTab(ctx) {
+  const nativePanel = ctx.panel;
   const [state, setState] = useState({ loading: true, error: '', tasks: [] });
   useEffect(() => {
-    let stopped = false, timer = null, failures = 0, panelId = null;
+    let stopped = false, timer = null, failures = 0, panelId = nativePanel?.id || null, refreshing = false;
     const controller = new AbortController();
     const api = (path, init = {}) => fetch(new URL(path, document.baseURI), { ...init, signal: controller.signal });
     async function refresh() {
+      if (refreshing) return;
       if (stopped || document.hidden) { if (!stopped) timer = setTimeout(refresh, 4000); return; }
+      refreshing = true;
       try {
         if (!panelId) {
-          const opened = await api('api/atl/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: '' }) });
+          const opened = await api('api/atl/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: nativePanel?.project || '' }) });
           const openedBody = await opened.json();
           if (!opened.ok) throw new Error(openedBody.error || `ATL connection failed (${opened.status})`);
           panelId = openedBody.id;
         }
-        const response = await api('api/atl/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: panelId, path: '/api/snapshot', method: 'GET' }) });
+        const response = nativePanel ? await api('api/atl/native/tasks?id=' + encodeURIComponent(panelId)) : await api('api/atl/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: panelId, path: '/api/snapshot', method: 'GET' }) });
         const envelope = await response.json();
         if (!response.ok) throw new Error(envelope.error || `ATL snapshot failed (${response.status})`);
-        const payload = JSON.parse(atob(envelope.body || 'e30='));
-        const tasks = Object.values(payload.snapshot?.state?.tasks || payload.snapshot?.tasks || {});
+        const payload = nativePanel ? null : JSON.parse(atob(envelope.body || 'e30='));
+        const tasks = nativePanel ? envelope.tasks : Object.values(payload.snapshot?.state?.tasks || payload.snapshot?.tasks || {});
+        if (!Array.isArray(tasks)) throw new Error('ATL did not return a task list.');
         if (!stopped) setState({ loading: false, error: '', tasks });
         failures = 0;
         timer = setTimeout(refresh, 5000);
@@ -173,17 +180,17 @@ function AtlTasksTab(ctx) {
         if (!stopped) setState(old => ({ ...old, loading: false, error: error.message }));
         if (failures >= 3) panelId = null;
         timer = setTimeout(refresh, Math.min(20000, 1000 * (2 ** Math.min(failures, 4))));
-      }
+      } finally { refreshing = false; }
     }
     const visible = () => { if (!document.hidden) { clearTimeout(timer); void refresh(); } };
     document.addEventListener('visibilitychange', visible);
     void refresh();
     return () => { stopped = true; clearTimeout(timer); controller.abort(); document.removeEventListener('visibilitychange', visible); };
-  }, []);
+  }, [nativePanel?.id, nativePanel?.project]);
   const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', color: 'inherit', background: 'transparent', cursor: 'pointer' };
   const active = state.tasks.filter(task => !['done', 'archived', 'rejected'].includes(task.status));
   return h('section', { style: { padding: 16, color: 'inherit', overflow: 'auto', maxHeight: '100%' }, 'aria-label': 'ATL task status' },
-    h('header', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('h2', { style: { flex: 1 } }, 'ATL Tasks'), h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL), style: buttonStyle }, 'Open task workspace')),
+    h('header', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('h2', { style: { flex: 1 } }, 'ATL Tasks'), nativePanel ? null : h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL), style: buttonStyle }, 'Open task workspace')),
     state.loading ? h('p', { role: 'status' }, 'Loading tasks…') : null,
     state.error ? h('p', { role: 'alert', style: { color: '#c44' } }, state.error) : null,
     !state.loading && !state.error ? h('p', null, `${active.length} active · ${state.tasks.length - active.length} completed`) : null,

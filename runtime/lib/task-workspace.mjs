@@ -39,10 +39,17 @@ function applyFields(task, fields) {
 
 export function createTaskInWorkspace(root, fields = {}) {
   const state = loadState(root);
+  const task = addTaskToWorkspaceState(state, fields);
+  saveState(root, state);
+  return task;
+}
+
+// Task workspace: create tasks and add them to caller-owned state, so a
+// multi-task plan approval lands as one revision-checked write.
+export function addTaskToWorkspaceState(state, fields) {
   const task = createTask(state, { ...fields, title: cleanTitle(fields.title) });
   applyFields(task, fields);
   logEvent(state, { task: task.id, actor: "manager", event: "task_create", detail: "created in the TUI task workspace" });
-  saveState(root, state);
   return task;
 }
 

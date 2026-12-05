@@ -330,7 +330,7 @@ Executable runtime, browser client, provider adapters, and role prompts.
 | [runtime/lib/task-refs.mjs](../runtime/lib/task-refs.mjs) | One project model (issue #34): task ids are qualified outside their project |
 | [runtime/lib/task-statechart.mjs](../runtime/lib/task-statechart.mjs) | Project recorded transitions only; never invent steps from the workflow contract. |
 | [runtime/lib/task-triage.mjs](../runtime/lib/task-triage.mjs) | task triage: runtime implementation; inspect exports and matching verification. |
-| [runtime/lib/task-workspace.mjs](../runtime/lib/task-workspace.mjs) | task workspace: runtime implementation; inspect exports and matching verification. |
+| [runtime/lib/task-workspace.mjs](../runtime/lib/task-workspace.mjs) | Task workspace: create tasks and add them to caller-owned state, so a |
 | [runtime/lib/test-evidence.mjs](../runtime/lib/test-evidence.mjs) | test evidence: runtime implementation; inspect exports and matching verification. |
 | [runtime/lib/tui-components.mjs](../runtime/lib/tui-components.mjs) | tui components: runtime implementation; inspect exports and matching verification. |
 | [runtime/lib/tui-layout.mjs](../runtime/lib/tui-layout.mjs) | tui layout: runtime implementation; inspect exports and matching verification. |
