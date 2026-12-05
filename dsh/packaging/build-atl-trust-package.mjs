@@ -38,7 +38,7 @@ const requireFromAtl = createRequire(path.join(atlRoot, 'package.json'));
 const esbuild = requireFromAtl('esbuild');
 
 export const PACKAGE_NAME = '@depie99/atl-trust-dsh';
-export const PACKAGE_VERSION = '0.9.4';
+export const PACKAGE_VERSION = '0.9.5';
 export const HOST_ROW_ID = 'atl-trust';
 const CLIENT_SOURCE = path.join(atlRoot, 'plugins/atl-trust-client.mjs');
 const HOST_SOURCE = path.join(atlRoot, 'plugins/atl-trust-host.mjs');
@@ -135,7 +135,7 @@ export function buildPackage(options) {
     fs.copyFileSync(source, path.join(options.out, 'dsh/lib', lib));
     copiedLibs.push(lib);
   }
-  for (const asset of ['selectors.mjs', 'styles.mjs']) {
+  for (const asset of ['selectors.mjs', 'styles.mjs', 'turn.mjs']) {
     const source = path.join(atlRoot, 'dsh/web', asset);
     if (fs.existsSync(source)) fs.copyFileSync(source, path.join(options.out, 'dsh/web', asset));
   }
