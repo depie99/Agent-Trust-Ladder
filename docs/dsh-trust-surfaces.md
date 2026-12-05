@@ -303,10 +303,10 @@ directories plus git history, and `node scripts/generate-indexes.mjs --check` pl
 | Index entry | Package / version | Source | Why |
 |---|---|---|---|
 | `@depie99/atl-plugin` | 0.6.22-0.6.24 | marketplace repo, `deepseek/` | the existing legacy DSH plugin release; left untouched |
-| `@depie99/atl-trust-dsh` | 0.9.5 | marketplace repo, `deepseek-trust/` | the native trust-surfaces bundle proved in §8 |
+| `@depie99/atl-trust-dsh` | 0.9.6 | marketplace repo, `deepseek-trust/` | the native trust-surfaces bundle proved in §8 |
 
 `deepseek-trust/` is the exact output of `dsh/packaging/build-atl-trust-package.mjs` for
-0.9.5: `client.js`, `plugins/`, `dsh/`, `cordis.patch.yml`, `package.json`
+0.9.6: `client.js`, `plugins/`, `dsh/`, `cordis.patch.yml`, `package.json`
 (`engines.dsh >=0.2.3-alpha.3`) and `atl-build.json`. Vendoring is required because a
 marketplace entry sources a package from a subdirectory of the marketplace repository: a git
 source pointing at `Agent-Trust-Ladder` would resolve to the CLI package
