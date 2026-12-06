@@ -6,6 +6,28 @@ Use the [complete ATL plugin](docs/getting-started.md#use-the-complete-plugin) t
 
 [Documentation website](https://depie99.github.io/Agent-Trust-Ladder/) · [Getting started](docs/getting-started.md) · [Feature map](docs/guides.md) · [فارسی](README.fa.md)
 
+## Why ATL
+
+Spec-driven toolkits such as GitHub's spec-kit help a team write the plan down; ATL gates the work that
+follows. Every risky action runs through a trust lobby:
+
+- **An earned rung, not a promise.** Evidence answers five questions (what changed, why, what could
+  break, downstream impact, objective achieved). Seven days or a changed tree turns an answer stale,
+  and stale evidence caps autonomy at L2 until a recheck re-proves it — a passing recheck promotes the
+  rung to L3 and the next edit proceeds without asking again.
+- **A gate that shows the change.** An edit above the earned rung holds at the host approval surface
+  with the exact reason, the missing evidence, the unblock step, and the proposed diff.
+- **A receipt you can read in the conversation.** The latest finished turn carries a five-row verdict
+  card with its evidence facts; the Trust tab keeps the live view, the ladder, why-not reasons and past
+  receipts. A turn that stopped on a model or quota error wears no verdict at all.
+- **An audit trail.** Every selection, gate, recheck and rung change is an append-only ledger event under
+  the workspace's `.trust/manager/`, so autonomy is reviewable after the fact.
+
+Spec-kit answers "what should we build and how will we know?"; ATL answers "may this agent do it, and
+what proved it was right?".
+
+
+
 ## Start a project
 
 Use Node.js 22+ and Git. Install the runtime from a clone:

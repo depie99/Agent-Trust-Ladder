@@ -271,5 +271,12 @@
     "title": "Documentation verification",
     "group": "Contributing",
     "description": "This record covers the October 29, 2026 documentation refresh. It is separate from the earlier mock runtime E2E report. Results are added only after the corresponding che"
+  },
+  {
+    "source": "docs/dsh-trust-security.md",
+    "url": "dsh-trust-security.html",
+    "title": "DSH trust bundle security",
+    "group": "Reference",
+    "description": "Threat model and change inventory for the native DSH trust bundle: the tool hook, routes, commands, ledger writes, and the boundaries that protect them."
   }
 ]

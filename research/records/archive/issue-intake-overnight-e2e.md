@@ -1,6 +1,6 @@
 # Issue intake and overnight delivery: end-to-end scenario
 
-Follow-up: [October 29 whole-process mock verification](mock-system-e2e-2026-10-29.md) adds Azure Boards, dependent queues, failure repairs, raw evidence and retained lessons. The results below describe the earlier, narrower run.
+Follow-up: [October 29 whole-process mock verification](../../../docs/mock-system-e2e-2026-10-29.md) adds Azure Boards, dependent queues, failure repairs, raw evidence and retained lessons. The results below describe the earlier, narrower run.
 
 Run date: 2026-10-29. All issue records, tokens, providers, workspaces, and remote responses in this scenario are synthetic. The supplied `IT-1054109` and `IS-4846` URLs are examples only; the tests never request or modify them.
 
