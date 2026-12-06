@@ -17,7 +17,10 @@
 // tree_hash uses a temporary GIT_INDEX_FILE and:
 //   git add -A -- . ':(exclude).trust'
 //   git write-tree
-// .trust/** is excluded so the receipt cannot cycle into its own hash.
+// .trust/** is excluded so the receipt cannot cycle into its own hash. When the
+// project gitignores .trust, git refuses that exclude pathspec, so the fallback
+// is "git add -A -- ." followed by "git rm -r --cached .trust" on the temporary
+// index; both paths yield the same tree.
 //
 // Fail quiet: read(), evidence(), missingQuestions(), boundary(), lockInfo()
 // and treeHash() never throw on missing/corrupt files. A corrupt state.json
@@ -676,9 +679,24 @@ export class Ledger {
       execFileSync("git", ["rev-parse", "--git-dir"], Object.assign({}, base, {
         stdio: ["ignore", "ignore", "pipe"],
       }));
-      execFileSync("git", ["add", "-A", "--", ".", ":(exclude).trust"], Object.assign({}, base, {
-        stdio: ["ignore", "ignore", "pipe"],
-      }));
+      try {
+        execFileSync("git", ["add", "-A", "--", ".", ":(exclude).trust"], Object.assign({}, base, {
+          stdio: ["ignore", "ignore", "pipe"],
+        }));
+      } catch (error) {
+        // git refuses an exclude pathspec that matches a gitignored path
+        // ("The following paths are ignored...: .trust"), so a repo that
+        // gitignores its own ledger would lose its tree_hash. Stage without the
+        // pathspec and strip .trust from the temporary index instead: an
+        // ignored .trust is never staged, and a tracked one still cannot cycle
+        // into its own hash.
+        execFileSync("git", ["add", "-A", "--", "."], Object.assign({}, base, {
+          stdio: ["ignore", "ignore", "pipe"],
+        }));
+        execFileSync("git", ["rm", "-r", "--cached", "--ignore-unmatch", "-q", "--", ".trust"], Object.assign({}, base, {
+          stdio: ["ignore", "ignore", "pipe"],
+        }));
+      }
       const out = execFileSync("git", ["write-tree"], Object.assign({}, base, {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],

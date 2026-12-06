@@ -304,6 +304,27 @@ test("treeHash excludes .trust, changes on edits, and leaves the git index alone
   }
 });
 
+test("treeHash survives a repo that gitignores .trust", () => {
+  const root = mkRepo();
+  try {
+    fs.writeFileSync(path.join(root, ".gitignore"), ".trust/" + NL);
+    const ledger = openLedger({ root: root });
+    const first = ledger.treeHash();
+    assert.ok(
+      first !== null && /^[0-9a-f]{40,64}$/.test(first),
+      "an ignored .trust must not make tree_hash unavailable"
+    );
+    fs.mkdirSync(path.join(root, ".trust", "manager"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".trust", "manager", "state.json"), "{}");
+    assert.equal(ledger.treeHash(), first, ".trust/** stays outside tree_hash when it is ignored");
+    fs.writeFileSync(path.join(root, "a.txt"), "two\n");
+    assert.notEqual(ledger.treeHash(), first, "a real edit still changes tree_hash");
+    assert.match(git(root, ["status", "--porcelain", "--ignored", "--", ".trust"]), /^!! \.trust\/$/m);
+  } finally {
+    cleanup(root);
+  }
+});
+
 test("evidence staleness follows the tree hash, replacement and markStale", async () => {
   const root = mkRepo();
   try {
