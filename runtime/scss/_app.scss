@@ -652,8 +652,8 @@ textarea.input{resize:vertical;min-height:110px}
   .studio-mobile-tabs .tasks-seg-btn{flex:1;min-height:46px;justify-content:center;border-radius:8px 8px 0 0;border-bottom:2px solid transparent;font-weight:700;color:var(--muted)}
   .studio-mobile-tabs .tasks-seg-btn.active{color:var(--accent);border-bottom-color:var(--accent);background:transparent}
   .studio-mobile-tabs .tasks-seg-count{margin-inline-start:5px}
-  .studio-workspace{flex-direction:column;min-height:0;margin-inline:-12px;overflow:visible}
-  .studio-mobile-tabs{margin-inline:-12px;padding-inline:12px;background:var(--raised)}
+  .studio-workspace{flex-direction:column;min-height:0;margin-inline:calc(-1 * clamp(10px,1vw,16px));overflow:visible}
+  .studio-mobile-tabs{margin-inline:calc(-1 * clamp(10px,1vw,16px));padding-inline:clamp(10px,1vw,16px);background:var(--raised)}
   .studio-workspace[data-mobile-pane="conversation"] .studio-plan{display:none}
   .studio-workspace[data-mobile-pane="plan"] .studio-conversation{display:none}
   .studio-splitter{display:none}

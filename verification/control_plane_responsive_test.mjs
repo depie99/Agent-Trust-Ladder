@@ -89,14 +89,15 @@ try {
   const edge = await page.evaluate(() => {
     const style = selector => getComputedStyle(document.querySelector(selector));
     return {
-      workspaceMargin: style('.studio-workspace').marginInlineStart,
-      tabsPadding: style('.studio-mobile-tabs').paddingInlineStart,
+      bodyPadding: parseFloat(style('.body').paddingInlineStart),
+      workspaceMargin: parseFloat(style('.studio-workspace').marginInlineStart),
+      tabsPadding: parseFloat(style('.studio-mobile-tabs').paddingInlineStart),
       paneRadius: style('.studio-pane').borderTopLeftRadius,
       paneBorder: style('.studio-pane').borderInlineStartWidth,
     };
   });
-  assert.equal(edge.workspaceMargin, '-12px', `mobile workspace runs edge to edge: ${JSON.stringify(edge)}`);
-  assert.equal(edge.tabsPadding, '12px', `mobile tabs keep their content inset: ${JSON.stringify(edge)}`);
+  assert.equal(edge.workspaceMargin, -edge.bodyPadding, `mobile workspace offsets exactly the page inset: ${JSON.stringify(edge)}`);
+  assert.equal(edge.tabsPadding, edge.bodyPadding, `mobile tabs keep their content inset: ${JSON.stringify(edge)}`);
   assert.equal(edge.paneRadius, '0px', `mobile panes drop the card radius: ${JSON.stringify(edge)}`);
   assert.equal(edge.paneBorder, '0px', `mobile panes drop their side border: ${JSON.stringify(edge)}`);
   // Snapshot polling redraws both views every two seconds. Scrolling must
