@@ -236,6 +236,7 @@ function rungOf(snapshot) {
   return {
     level,
     cap: rung.cap === undefined ? null : rung.cap,
+    ceiling: Number.isFinite(rung.ceiling) ? rung.ceiling : 7,
     label: typeof rung.label === 'string' ? rung.label : 'L' + level,
     name: RUNG_NAMES[Math.max(0, Math.min(RUNG_NAMES.length - 1, level))],
     boundBy: typeof rung.boundBy === 'string' ? rung.boundBy : 'unknown',
@@ -1089,6 +1090,11 @@ function TrustTabBody(props) {
   const missing = questions.filter((q) => q && q.status === 'missing');
   const nextLevel = Math.min(7, rung.level + 1);
   const nextLabel = 'L' + nextLevel;
+  // The class ceiling is a rung number. Below it the next rung is available;
+  // at it the ceiling is what holds the next rung. The cap name alone cannot
+  // tell those apart because it stays 'class' unless a stricter binding wins.
+  const ceiling = Number.isFinite(rung.ceiling) ? rung.ceiling : 7;
+  const capWords = { context: 'the evidence scope', freshness: 'freshness', irreversibility: 'irreversibility' };
   const statement = status === 'stale'
     ? rung.label + ' earned. ' + nextLabel + ' lapsed with the tree.'
     : status === 'failed'
@@ -1097,9 +1103,11 @@ function TrustTabBody(props) {
         ? rung.label + ' earned. ' + nextLabel + ' needs ' + missing.length + ' more proof' + (missing.length === 1 ? '' : 's') + '.'
         : rung.level >= 7
           ? rung.label + ' earned. This is the top rung.'
-          : rung.label + ' earned. ' + (String(rung.cap) === 'class'
+          : rung.label + ' earned. ' + (nextLevel > ceiling
             ? nextLabel + ' is held by the task-class ceiling.'
-            : String(rung.cap) === nextLabel ? nextLabel + ' is the cap.' : nextLabel + ' is covered.');
+            : rung.cap && rung.cap !== 'class'
+              ? nextLabel + ' is held by ' + (capWords[rung.cap] || 'a cap') + '.'
+              : nextLabel + ' is covered.');
   const byLevel = new Map(ladder.map((entry, index) => [Number.isFinite(entry.level) ? entry.level : index, entry]));
   const currentRow = byLevel.get(rung.level);
   const nextRow = byLevel.get(nextLevel);

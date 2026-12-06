@@ -437,9 +437,14 @@ const ROW_CHECKS = {
     if (count > 1) return { ok: false, detail: count + ' verdict cards rendered; only the latest turn may render one', state: 'finished-turn' }
     const rows = await cards.first().locator('[data-atl="proof-cell"]').count()
     if (rows !== 5) return { ok: false, detail: 'the inline card has ' + rows + ' proof cells; the vision requires 5', state: 'finished-turn' }
+    const states = await cards.first().locator('[data-atl="proof-cell"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-state')))
+    const unknownState = states.find((value) => !['ok', 'stale', 'failed', 'missing'].includes(value))
+    if (unknownState !== undefined || states.length !== 5) return { ok: false, detail: 'proof cells report states ' + JSON.stringify(states) + '; each of the five needs ok|stale|failed|missing', state: 'finished-turn' }
+    const methods = await cards.first().locator('[data-atl="proof-cell"] [data-atl="proof-method"]').allInnerTexts()
+    if (methods.length !== 5 || methods.some((method) => !method.trim())) return { ok: false, detail: 'proof methods ' + JSON.stringify(methods) + '; each proof cell needs a method', state: 'finished-turn' }
     const text = (await cards.first().locator('[data-atl="card-title"]').innerText()).replace(/\s+/g, ' ').trim()
     if (!text) return { ok: false, detail: 'the inline card has no readable state line', state: 'finished-turn' }
-    return { ok: true, detail: 'one inline verdict card (' + JSON.stringify(text) + ') with five proofs', state: 'finished-turn' }
+    return { ok: true, detail: 'one inline verdict card (' + JSON.stringify(text) + ') with five stated proofs', state: 'finished-turn' }
   },
   R02: async ({ page, s }) => {
     const actionText = await page.locator(s.assistantActions).innerText().catch(() => '')

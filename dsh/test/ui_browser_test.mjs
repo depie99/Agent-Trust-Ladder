@@ -65,8 +65,8 @@ try {
   } else {
   const cards = await page.locator('[data-atl="card"][data-atl-scope="turn"]').count()
   check('exactly one verdict card in chat', cards === 1, 'count=' + cards)
-  check('the card says the state in words', /\d of 5 verified/.test(await page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="card-score"]').first().innerText().catch(() => '')))
-  check('the inline card shows five evidence rows', (await page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="evidence-row"]').count()) === 5)
+  check('the card says the state in words', (await page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="card-title"]').first().innerText().catch(() => '')).trim().length > 0)
+  check('the inline card shows five proof cells', (await page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="proof-cell"]').count()) === 5)
 
   await page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="verdict-line-open"]').first().click()
   await page.waitForTimeout(1200)

@@ -370,8 +370,13 @@ async function run() {
     record('R01-tint', recheck.tintRunning && recheck.pulseSeen, { running: recheck.tintRunning, pulse: recheck.pulseSeen });
     // 5/5 after a passing recheck.
     await page.waitForTimeout(1500);
-    const verified = await page.evaluate(() => (document.querySelector('[data-atl="card-score"]') || {}).innerText || '');
-    record('R01-pass', /5 of 5 verified/.test(verified), { score: verified });
+    const verified = await page.evaluate(() => {
+      const card = document.querySelector('[data-atl="card"][data-atl-scope="turn"]');
+      const cells = card ? [...card.querySelectorAll('[data-atl="proof-cell"]')] : [];
+      const title = card ? ((card.querySelector('[data-atl="card-title"]') || {}).textContent || '').trim() : '';
+      return { proofs: cells.length, ok: cells.filter((cell) => cell.getAttribute('data-state') === 'ok').length, title };
+    });
+    record('R01-pass', verified.proofs === 5 && verified.ok === 5 && verified.title.length > 0, verified);
 
     // R17: hide the panel; the indicator mark appears (and only then).
     const indicator = await (async () => {

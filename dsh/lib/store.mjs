@@ -441,6 +441,7 @@ export function buildSnapshot(options) {
     gates.push({
       kind: "gate",
       itemId: gateItem,
+      ts: Number.isFinite(gateEvent.ts) ? gateEvent.ts : 0,
       title: "edit " + shortPath(gatePath, root),
       path: gatePath,
       missing: gateItem === itemId ? missing : [],
@@ -471,14 +472,18 @@ export function buildSnapshot(options) {
     gates.push({
       kind: "evidence",
       itemId: evidenceItem,
+      ts: newestEvidenceTs(evidenceRecord),
       title: evidenceRecord && evidenceRecord.title ? String(evidenceRecord.title) : evidenceItem,
       missing: itemMissing,
       stale: itemStale,
       why: itemMissing.length > 0 ? "missing evidence" : "stale evidence",
     });
   }
+  // Newest last: the client picks the last open gate as the one being held,
+  // so order by timestamp, not by item id (ids need not sort chronologically).
   gates.sort(function (a, b) {
     if (a.kind !== b.kind) return a.kind === "gate" ? -1 : 1;
+    if (a.ts !== b.ts) return a.ts - b.ts;
     return String(a.itemId).localeCompare(String(b.itemId));
   });
 
@@ -600,7 +605,7 @@ export function buildSnapshot(options) {
     healthy: true,
     version: SNAPSHOT_VERSION,
     sessionId: sessionId,
-    rung: { level: rung.level, cap: rung.cap, label: rung.label, boundBy: rung.boundBy },
+    rung: { level: rung.level, cap: rung.cap, ceiling: rung.ceiling, label: rung.label, boundBy: rung.boundBy },
     verdict: verdict,
     questions: record ? questions.map(function (q) { return { key: q.key, label: q.label, status: q.status, answer: q.answer, facts: q.facts }; }) : [],
     gates: gates,

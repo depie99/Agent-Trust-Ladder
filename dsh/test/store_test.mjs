@@ -165,6 +165,7 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.deepEqual(snapshot.rung, {
       level: 3,
       cap: "class",
+      ceiling: 3,
       label: "L3",
       boundBy: snapshot.rung.boundBy,
     });
@@ -308,6 +309,16 @@ test("a pending gate ask projects an open gate and /gates names it with the earn
   } finally {
     cleanup(root);
   }
+});
+
+test("open gates are ordered by time, not by item id", function () {
+  const events = [
+    { type: "gate", item: "T-010", ts: NOW - 500, payload: { status: "pending", action: "edit", path: "a.js", needs: 3 } },
+    { type: "gate", item: "T-002", ts: NOW - 100, payload: { status: "pending", action: "edit", path: "b.js", needs: 3 } },
+  ];
+  const snapshot = buildSnapshot({ state: { items: {} }, events: events, now: NOW, sessionId: "s1", treeHash: null, healthy: true, root: "/repo" });
+  assert.deepEqual(snapshot.gates.map((gate) => gate.itemId), ["T-010", "T-002"]);
+  assert.deepEqual(snapshot.gates.map((gate) => gate.ts), [NOW - 500, NOW - 100]);
 });
 
 test("evidence gates name the missing and stale question keys", function () {
