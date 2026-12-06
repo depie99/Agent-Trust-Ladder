@@ -3322,7 +3322,7 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
     const imported = ["azure", "github", "jira"].includes(task?.source?.type);
     const assignedRepo = task?.repository_id || "";
     const assignmentField = imported ? `<div class="field"><span class="label">Repository assignment</span><p class="sub">Imported requests can affect several repositories. Use Repositories in Sources to link all affected repos.</p></div>` : `<div class="field"><label class="label" for="fRepository">Assign to repository <span class="muted">(optional)</span></label><select class="input" id="fRepository" ${task?.plan_draft_id ? "disabled" : ""}><option value="">This workspace / no repository</option>${(snapshot.supervisor?.projects || []).map((project) => `<option value="${escapeHtml(project.id)}" ${project.id === assignedRepo ? "selected" : ""}>${escapeHtml(project.name)} — ${escapeHtml(project.root)}</option>`).join("")}</select>${task?.plan_draft_id ? '<small class="muted">Plan-created tasks stay bound to their approved repository.</small>' : '<small class="muted">The task will run in a worktree from this repository. This does not start execution.</small>'}</div>`;
-    popup(task ? `Edit ${escapeHtml(task.id)}` : "New ATL task", `<div class="field"><label class="label" for="fTitle">Task title</label><input class="input" id="fTitle" value="${escapeHtml(task?.title || "")}" placeholder="Describe the task"></div><div class="field"><label class="label" for="fDesc">Objective and acceptance criteria</label><textarea class="input" id="fDesc">${escapeHtml(task?.desc || "")}</textarea></div>${assignmentField}<div class="grid two"><div class="field"><label class="label" for="fQueue">Queue</label><select class="input" id="fQueue"><option value="">Unqueued</option>${queues.map((queue) => `<option ${queue.id === defaultQueue ? "selected" : ""} value="${escapeHtml(queue.id)}">${escapeHtml(queue.label)}</option>`).join("")}</select></div><div class="field"><label class="label" for="fPriority">Priority</label><select class="input" id="fPriority">${[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map((row) => `<option value="${row[0]}" ${row[1] === task?.priority ? "selected" : ""}>${row[1]}</option>`).join("")}</select></div></div><p class="sub">New tasks are added to the active queue by default. Queue membership does not start execution.</p>`, btn("Cancel", "close") + btn(task ? "Save task" : "Create task", `save:${task?.id || ""}`, "primary"));
+    popup(task ? `Edit ${escapeHtml(task.id)}` : "New ATL task", `<p id="taskFormError" class="task-form-error red" role="alert" tabindex="-1"></p><div class="field"><label class="label" for="fTitle">Task title</label><input class="input" id="fTitle" value="${escapeHtml(task?.title || "")}" placeholder="Describe the task"></div><div class="field"><label class="label" for="fDesc">Objective and acceptance criteria</label><textarea class="input" id="fDesc">${escapeHtml(task?.desc || "")}</textarea></div>${assignmentField}<div class="grid two"><div class="field"><label class="label" for="fQueue">Queue</label><select class="input" id="fQueue"><option value="">Unqueued</option>${queues.map((queue) => `<option ${queue.id === defaultQueue ? "selected" : ""} value="${escapeHtml(queue.id)}">${escapeHtml(queue.label)}</option>`).join("")}</select></div><div class="field"><label class="label" for="fPriority">Priority</label><select class="input" id="fPriority">${[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map((row) => `<option value="${row[0]}" ${row[1] === task?.priority ? "selected" : ""}>${row[1]}</option>`).join("")}</select></div></div><p class="sub">New tasks are added to the active queue by default. Queue membership does not start execution.</p>`, btn("Cancel", "close") + btn(task ? "Save task" : "Create task", `save:${task?.id || ""}`, "primary"));
     if (!task) {
       // An unsubmitted draft survives panel reloads and harness tab switches via
       // session storage; it is restored whenever the blank form opens again.
@@ -6051,6 +6051,8 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
   }
 
   async function saveTask(id) {
+    const errorNode = $("#taskFormError");
+    if (errorNode) errorNode.textContent = "";
     const title = $("#fTitle")?.value.trim();
     if (!title) return $("#fTitle")?.focus();
     const objective = $("#fDesc")?.value.trim() || title;
@@ -6080,7 +6082,17 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
       filter = "All"; query = ""; queueFilter = "All";
       close(); await refresh(false); page = "tasks"; render();
     } catch (error) {
-      popup("Task save failed", `<p class="red">${escapeHtml(error.message)}</p>`, btn("Close", "close"));
+      // Keep the form and its values in place. Replacing the dialog with a
+      // popup discarded the in-progress draft for a recoverable validation
+      // failure (issue #104); an inline alert lets the user correct the field.
+      const message = String(error?.message || error || "The task could not be saved.");
+      const target = $("#taskFormError");
+      if (target) {
+        target.textContent = message;
+        target.focus({ preventScroll: true });
+      } else {
+        popup("Task save failed", `<p class="red">${escapeHtml(message)}</p>`, btn("Close", "close"));
+      }
     }
   }
 
