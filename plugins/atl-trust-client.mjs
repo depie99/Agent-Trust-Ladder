@@ -727,23 +727,22 @@ function GateChip(props) {
   if (!snapshot) return null;
   if (!surfaceEnabled(snapshot, ['gate'])) return null;
   const rung = rungOf(snapshot);
-  // P6: while ATL is holding a call, the chip says so in words instead of
-  // advertising the rung; the same held/missing/unblock text is on the approval
-  // card through displayReason.
+  // R04: while ATL is holding a call, the chip says so in words ("ATL holding
+  // <what> · <why>") instead of advertising the rung; the same held/missing text
+  // is on the approval card through displayReason.
   const gates = gatesOpen(snapshot);
   if (gates.length > 0) {
     const gate = gates[0] || {};
     const rawWhat = typeof gate.title === 'string' && gate.title ? gate.title : 'a call';
     const whyRaw = typeof gate.why === 'string' && gate.why ? gate.why : 'needs more evidence';
-    const missingCount = questionsOf(snapshot).filter((q) => q && q.status === 'missing').length;
-    const next = 'L' + Math.min(7, rung.level + 1);
     const full = 'ATL is holding this call — ' + rawWhat + ': ' + whyRaw;
     return h('span', {
       'data-atl': 'gate-chip', 'data-state': 'blocked', title: full,
     },
+      mark('xs'),
       h('span', { 'data-atl': 'chip-rung', 'aria-hidden': 'true' },
         ...Array.from({ length: 8 }, (_, i) => h('i', { key: i, 'data-on': i <= rung.level ? '1' : i === rung.level + 1 ? 'next' : '0' }))),
-      h('span', { 'data-atl': 'gate-chip-text' }, rung.label + ' → ' + next + (missingCount > 0 ? ' · ' + missingCount + ' proof' + (missingCount === 1 ? '' : 's') : '')));
+      h('span', { 'data-atl': 'gate-chip-text' }, 'ATL holding ' + rawWhat + ' · ' + whyRaw));
   }
   return h('span', {
     'data-atl': 'gate-chip', 'data-state': 'open',
