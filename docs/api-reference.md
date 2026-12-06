@@ -78,6 +78,7 @@ The bundled MCP host exposes atl_plan_*, atl_run_*, atl_program_*, and atl_proje
 | `/api/plan/candidate` | `runtime/lib/control-plane-server.mjs` |
 | `/api/plan/card` | `runtime/lib/control-plane-server.mjs` |
 | `/api/plan/clarify` | `runtime/lib/control-plane-server.mjs` |
+| `/api/plan/conversation-capture` | `runtime/lib/control-plane-server.mjs` |
 | `/api/plan/drafts` | `runtime/lib/control-plane-server.mjs` |
 | `/api/plan/generate` | `runtime/lib/control-plane-server.mjs` |
 | `/api/plan/local` | `runtime/lib/control-plane-server.mjs` |

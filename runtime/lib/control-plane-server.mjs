@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { createControlPlaneSnapshot } from "./control-plane.mjs";
 import { dispatchTuiCommand } from "./command-console.mjs";
 import { buildLaunchPlan, executeLaunchQueue, globalMaxConcurrent, mergeQueues, multiQueueDryRun, queueDryRun, readManagerConfig, reconcileOvernightRun, readRunLock, requestRunAbort } from "./launch.mjs";
-import { addProposal, addProposalFeedback, editProposal, generateLocalPlan, savePlanDraft, normalizeProposals, loadPlanDraft, listPlanDrafts, archivePlanDraft, repairPlanDraft, planDraftLabel, regenerateProposal, removeProposal, reorderProposals, runPlanProvider, reviewPlanArtifact, answerPlanQuestion, answerCandidateQuestion, applyPlanCandidate, discardPlanCandidate, refinePlanDraft, planningEvidence, approvePlanDraft, validatePlanArtifact, validatePlanGrounding, resolvePlanRepository, repositoryStamp, planDraftIndex, requestRepositoryIds } from "./plan-studio.mjs";
+import { captureConversationDraft, addProposal, addProposalFeedback, editProposal, generateLocalPlan, savePlanDraft, normalizeProposals, loadPlanDraft, listPlanDrafts, archivePlanDraft, repairPlanDraft, planDraftLabel, regenerateProposal, removeProposal, reorderProposals, runPlanProvider, reviewPlanArtifact, answerPlanQuestion, answerCandidateQuestion, applyPlanCandidate, discardPlanCandidate, refinePlanDraft, planningEvidence, approvePlanDraft, validatePlanArtifact, validatePlanGrounding, resolvePlanRepository, repositoryStamp, planDraftIndex, requestRepositoryIds } from "./plan-studio.mjs";
 import { invokePlanningProvider } from "./plan-model.mjs";
 import { withCodexModelCatalog } from "./codex-models.mjs";
 import { builtinProviderStatus, discoverProvider, logoutBuiltin, providerProfile, providerNames, resolvePlanningModel } from "./providers.mjs";
@@ -652,6 +652,12 @@ function assertDraftUsesCurrentImportedSource(root, draft) {
 
 async function handlePlanEndpoint(root, res, pathname, req, seam = {}) {
   const payload = JSON.parse(await readBody(req) || "{}");
+  if (pathname === "/api/plan/conversation-capture") {
+    try {
+      const { draft, existed } = captureConversationDraft(root, payload);
+      return json(res, existed ? 200 : 201, { ok: true, existed, draft: draftResponse(draft, root) });
+    } catch (error) { return json(res, error.statusCode || 400, { ok: false, error: error.message }); }
+  }
   if (pathname === "/api/plan/source-refresh") {
     try { return json(res, 200, { ok: true, source: await refreshImportedAzureSource(root, String(payload.taskId || ""), { fetchImpl: seam.publishFetch, azureToken: await seam.azureToken?.() }) }); }
     catch (error) { return json(res, 409, { ok: false, error: error.message }); }

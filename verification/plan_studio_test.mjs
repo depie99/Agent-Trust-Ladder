@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { emptyState, loadState, saveState } from "../runtime/lib/state.mjs";
-import { advanceStage, approvePlanDraft, frameIntent, generateLocalPlan, listPlanDrafts, loadPlanDraft, normalizeModelArtifact, normalizeModelEvidence, normalizePlanContract, repairPlanDraft, reviewPlanArtifact, runPlanProvider, savePlanDraft, validatePlanArtifact, validatePlanGrounding } from "../runtime/lib/plan-studio.mjs";
+import { advanceStage, approvePlanDraft, captureConversationDraft, frameIntent, generateLocalPlan, listPlanDrafts, loadPlanDraft, normalizeModelArtifact, normalizeModelEvidence, normalizePlanContract, repairPlanDraft, reviewPlanArtifact, runPlanProvider, savePlanDraft, validatePlanArtifact, validatePlanGrounding } from "../runtime/lib/plan-studio.mjs";
 import { legacyLocalPlan } from "./plan_local_fixture.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "atl-plan-studio-"));
@@ -290,6 +290,26 @@ await assert.rejects(() => runPlanProvider(root, "Refuse invented evidence", { c
   assert.equal(loadPlanDraft(root, recovered.id).stage, "plan", "rejection does not overwrite a valid draft");
   return /not found/.test(error.message);
 });
+
+// A captured DSH message becomes exactly one Plan Studio draft per
+// [session, message, kind], and retries return the same draft.
+const captureInput = { sessionId: "session-1", messageId: "message-1", kind: "plan", text: "Improve keyboard navigation." };
+const captured = captureConversationDraft(root, captureInput);
+assert.equal(captured.existed, false);
+assert.equal(captured.draft.stage, "frame");
+assert.deepEqual(loadPlanDraft(root, captured.draft.id).capture, { source: "dsh", session_id: "session-1", message_id: "message-1", kind: "plan", flow: "Standard spec" });
+const recaptured = captureConversationDraft(root, captureInput);
+assert.equal(recaptured.existed, true);
+assert.equal(recaptured.draft.id, captured.draft.id, "a retried capture reuses the same draft");
+assert.notEqual(captureConversationDraft(root, { ...captureInput, sessionId: "session-2" }).draft.id, captured.draft.id, "another session gets its own draft");
+assert.notEqual(captureConversationDraft(root, { ...captureInput, messageId: "message-2" }).draft.id, captured.draft.id, "another message gets its own draft");
+for (const [kind, flow] of [["task", "Quick task"], ["investigate", "Bug investigation"], ["verify", "Verification"]]) {
+  assert.equal(captureConversationDraft(root, { ...captureInput, kind }).draft.capture.flow, flow);
+}
+assert.throws(() => captureConversationDraft(root, { ...captureInput, kind: "unknown" }), /supported capture kind/);
+assert.throws(() => captureConversationDraft(root, { ...captureInput, messageId: "" }), /message identity/);
+assert.throws(() => captureConversationDraft(root, { ...captureInput, text: " " }), /Capture text/);
+assert.throws(() => captureConversationDraft(root, { ...captureInput, text: "x".repeat(20001) }), /Capture text/);
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log("PASS: Plan Studio — staged framing, explicit provider confirmation, schema validation, draft approval");

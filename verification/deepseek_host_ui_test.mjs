@@ -57,6 +57,9 @@ try {
   assert.match(client, /sidebarRightTabs\.register/);
   assert.match(client, /api\/atl\/request/);
   assert.match(client, /setTimeout\(refresh, 5000\)/, 'the native task tab refreshes its live task list');
+  assert.match(client, /atl-marketplace#16[\s\S]*not ported/, 'the source records that the marketplace dock was superseded');
+  assert.doesNotMatch(client, /sidebarRight\.openTab|atl-work/, 'no Control Plane iframe dock is registered inside DSH chrome');
+  assert.match(client, /@depie99\/atl-plugin\/tasks/, 'the host-native tasks tab remains the sidebar surface');
 
   // 2. Command handlers route through the shared bridge with the host registry
   //    as the project source — no second registry.

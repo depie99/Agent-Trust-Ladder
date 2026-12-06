@@ -254,6 +254,10 @@ function registerApprovalCard(ctx) {
 
 export function apply(ctx) {
   registerApprovalCard(ctx);
+  // The marketplace-only "ATL" dock and header entry (atl-marketplace#16)
+  // are not ported: atl-marketplace#12 / Agent-Trust-Ladder#116 replaced
+  // Control Plane iframes inside DSH chrome with the host-native tasks tab
+  // below. Deep views stay in standalone ATL.
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL }, AtlPanel));
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 15, label: () => 'ATL' }, ({ size = 20 }) => h('span', { 'aria-hidden': true, style: { fontSize: size, fontWeight: 700 } }, '◇')));
   ctx.effect(() => ctx.sidebarRightTabs.register({ id: '@depie99/atl-plugin/tasks', kind: 'atl-tasks', title: () => 'ATL Tasks' }));
