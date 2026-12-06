@@ -1434,8 +1434,8 @@ async function dispatch() {
             : await promptSecret("Provider API key / token");
         if (flags["key-env"] && !key) throw new StateError(`--key-env ${flags["key-env"]} is not set in this shell`);
         if (!key) throw new StateError("No key entered. Use a non-empty key or --key-env VAR.");
-        if (worker === "claude" && !base && !flags["base-url"]) {
-          throw new StateError("a base URL is required for custom providers: --base-url https://your-endpoint/api/anthropic");
+        if (!base) {
+          throw new StateError(`a base URL is required for worker "${worker}": pass --base-url for this template`);
         }
         const registry = loadUserProviders();
          const entry = upsertProvider(registry, id, {
