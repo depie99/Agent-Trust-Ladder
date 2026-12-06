@@ -6,12 +6,13 @@ import { registerDeepSeekPanel } from './deepseek-panel.mjs';
 import { applyHostIntegrations } from './deepseek-host.mjs';
 
 export const name = 'agent-trust-ladder';
-// Cordis has no optional injection for this loader: every name here becomes a
-// hard requirement, and a missing one leaves the entry pending so nothing
-// loads. The action-cards surface ships in an experimental bundle that a clean
-// web profile does not have, so it is read through the reflector instead of
-// being required (see optionalService in deepseek-host.mjs).
-export const inject = ['tools', 'commands', 'jobs', 'approval', 'directoryPicker', 'workspaceRegistry'];
+// Only `tools` is a hard requirement. Cordis turns every injected name into a
+// hard dependency that leaves the entry pending when absent, and this package
+// still declares support for profiles that have no web surfaces at all. The
+// optional host services (commands, jobs, approval, directoryPicker,
+// workspaceRegistry, actionCards) are read through the reflector in
+// deepseek-host.mjs, which degrades to tool-only instead of blocking load.
+export const inject = ['tools'];
 // DSH's enforced schema subset omits numeric/item bounds. The shared host
 // still validates those bounds; expose their values as model-facing guidance.
 function nativeSchema(node) {
