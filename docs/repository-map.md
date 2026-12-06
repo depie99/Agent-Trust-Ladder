@@ -36,6 +36,7 @@ Harness adapters and full-runtime distribution contracts.
 | [plugins/deepseek.mjs](../plugins/deepseek.mjs) | Native Cordis contribution: tools use the same bridge as the MCP plugins. |
 | [plugins/panel-entry.mjs](../plugins/panel-entry.mjs) | Marks the plugin presentation for the Control Plane client (default browser stays unmarked). |
 | [plugins/panel-template.html](../plugins/panel-template.html) | panel template: source/configuration for its containing feature. |
+| [plugins/plugin-settings.mjs](../plugins/plugin-settings.mjs) | Plugin-mode settings for the DSH bundle (depie99/atl-marketplace#13). |
 | [plugins/README.md](../plugins/README.md) | ATL harness distribution. |
 | [plugins/snapshot-transport.mjs](../plugins/snapshot-transport.mjs) | Cursor-based polling shared by plugin presentation adapters. It has one |
 
@@ -653,6 +654,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/dashboard_test.mjs](../verification/dashboard_test.mjs) | Executable regression check for dashboard. |
 | [verification/deepseek_host_ui_test.mjs](../verification/deepseek_host_ui_test.mjs) | Executable regression check for deepseek host ui. |
 | [verification/deepseek_panel_test.mjs](../verification/deepseek_panel_test.mjs) | Executable regression check for deepseek panel. |
+| [verification/deepseek_plugin_settings_test.mjs](../verification/deepseek_plugin_settings_test.mjs) | Executable regression check for deepseek plugin settings. |
 | [verification/deepseek_recovery_test.mjs](../verification/deepseek_recovery_test.mjs) | Executable regression check for deepseek recovery. |
 | [verification/dependencies_model.py](../verification/dependencies_model.py) | name -> (tasks [(id, priority)], edges {id: [dep ids]}) — "depends on". |
 | [verification/developer_delivery_contract_test.mjs](../verification/developer_delivery_contract_test.mjs) | Executable regression check for developer delivery contract. |
