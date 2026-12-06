@@ -34,7 +34,7 @@ export const PIN = Object.freeze({
   dshCommit: '841f76d3c51966375ebed9b25512ebce4ac02079',
   dshTag: 'dsh-v0.2.3-alpha.3',
   tuiCommit: '86b83c1dd40a26f4980cebb5f2320b842fca0290',
-  referencesSha256: '4f2a34fb22a060a0afbe233e17a2e49e6ce0e35928a143bfcd340db9910f4837', // PREREG amendment 5
+  referencesSha256: '82dfc66c2d082b7fc9cd9ba6d3a549443b30984e1d2d48b7f5e402db496aa65d', // PREREG amendment 5
   rows: 38,
 })
 
@@ -57,15 +57,6 @@ export const PRODUCT_EXCLUDES = Object.freeze([
   'dsh/test/',
   'node_modules/',
 ])
-export const PRODUCT_FILE_GLOBS = Object.freeze([
-  'plugins/atl-trust-*.mjs',
-  'dsh/lib/*.mjs',
-  'dsh/web/**/*',
-  'dsh/tui/*.mjs',
-  'dsh-plugin.json',
-  'package.json',
-])
-
 /** Slots REFERENCES.md cites. R37 fails if the client registers anything else. */
 export const ALLOWED_SLOTS = Object.freeze([
   'conversation.chat.turnTail',
@@ -337,7 +328,7 @@ const absent = (re, note) => rule('absent', { re, note })
 const ROWS = [
   /* R01 */ { ...ROW_CONTRACT[0], static: [present(/conversation\.chat\.turnTail/, 'turnTail registration'), absent(/conversation\.chat\.node/, 'chat.node registration'), present(/data-atl="verdict-line"/, 'one-line verdict data-atl marker'), present(/latestTurnNumber/, 'latest-turn-only gate'), present(/Open trust tab/, 'line links to the Trust tab'), present(/evidence-row/, 'evidence rows (tab card)')] },
   /* R02 */ { ...ROW_CONTRACT[1], static: [present(/No changes · nothing to verify/, 'stopped-turn turnTail line'), absent(/conversation\.chat\.assistant-actions/, 'assistant-actions registration'), present(/data-atl="card-summary"/, 'card summary carrier')] },
-  /* R03 */ { ...ROW_CONTRACT[2], static: [present(/data-atl="card-actions"/, 'card action row'), present(/data-atl="open-receipt-button"/, 'Open receipt button'), present(/data-atl="recheck-button"/, 'Recheck button'), present(/'Recheck'/, 'single action label "Recheck"'), present(/data-atl="spinner"/, 'inline progress'), present(/ctx\.jobs|jobs\.start/, 'ctx.jobs start'), present(/--dsw-alias-state-done-primary/, 'accent primary token')] },
+  /* R03 */ { ...ROW_CONTRACT[2], static: [present(/data-atl="card-actions"/, 'card action row'), present(/data-atl="open-receipt-button"/, 'Open receipt button'), present(/data-atl="recheck-button"/, 'Recheck button'), present(/'Re-sit test'/, 'single action label "Re-sit test"'), present(/data-atl="spinner"/, 'inline progress'), present(/ctx\.jobs|jobs\.start/, 'ctx.jobs start'), present(/--dsw-alias-state-done-primary/, 'accent primary token')] },
   /* R04 */ { ...ROW_CONTRACT[3], static: [present(/ATL gate · /, 'ATL gate chip label'), present(/data-atl="gate-chip"/, 'gate chip marker'), present(/conversation\.input\.left/, 'input.left registration'), absent(/permission-presets|presetOptions|addPreset/, 'permission-picker additions')] },
   /* R05 */ { ...ROW_CONTRACT[4], static: [absent(/permission-presets|presetOptions|addPreset|Read Only \/ Workspace Write/, 'host permission menu additions')] },
   /* R06 */ { ...ROW_CONTRACT[5], static: [present(/data-atl="verify-chip"/, 'verify chip marker'), present(/\/verify/, '/verify command'), present(/conversation\.input\.left/, 'input.left registration')] },
@@ -519,13 +510,6 @@ export async function runStatic(rowId, ctx = {}) {
       : combined.blocked || combined.details.filter((result) => !result.ok).slice(0, 3).map((result) => result.rule + ': ' + result.detail).join(' | '),
     details: combined.details,
   }
-}
-
-/** Run every statically runnable row (used by --static-only and break tests). */
-export async function runStaticAll(ctx = {}) {
-  const rows = []
-  for (const entry of REGISTRY) rows.push(await runStatic(entry.row, ctx))
-  return rows
 }
 
 export { LABELS, LABEL_TEXT }

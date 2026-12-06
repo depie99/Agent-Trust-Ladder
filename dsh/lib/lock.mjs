@@ -27,10 +27,6 @@ export const DEFAULT_LOCK_TTL_MS = 30000;
 
 let cachedBootId;
 
-export function stateLockPath(root) {
-  return path.join(root, ".trust", "manager", "state.lock");
-}
-
 function readText(file) {
   try {
     return fs.readFileSync(file, "utf8");

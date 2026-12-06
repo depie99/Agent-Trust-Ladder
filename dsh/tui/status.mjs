@@ -20,7 +20,6 @@ export const FIELD_SLOT = 'right-tail'
 export const STATUS_MAX_CELLS = 200
 
 export const FIELD_TONES = Object.freeze(['dim', 'accent', 'success', 'warning', 'error'])
-export const STATUS_TONES = Object.freeze(['dim', 'accent', 'success', 'warning', 'error'])
 
 function scalar(value) {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined

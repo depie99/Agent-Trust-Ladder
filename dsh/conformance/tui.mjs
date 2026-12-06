@@ -240,6 +240,7 @@ async function checkStatus(harness) {
     if (data.blocked) { problems.push(scenario + ': ' + data.blocked); continue }
     const applied = await applyPlugin(harness, { root: data.root, store: data.store })
     if (applied.error) { problems.push(applied.error); continue }
+    await applied.report?.ready
     const line = applied.calls.statuses.find((call) => call.key === status.STATUS_KEY)
     const text = line ? String(line.text) : ''
     observed.push({ scenario, text, store: snapshotSummary(data.snapshot) })
@@ -312,11 +313,4 @@ export async function runTuiCheck(kind, ctx = {}) {
   const harness = await buildHarness()
   if (harness.blocked) return blocked(harness.blocked)
   try { return await check(harness) } catch (error) { return RESULT(false, kind + ' check crashed: ' + (error && error.message ? error.message : String(error))) }
-}
-
-/** Run all six TUI adapter checks (diagnostics / direct use). */
-export async function runTuiChecks(ctx = {}) {
-  const rows = {}
-  for (const kind of Object.keys(CHECKS)) rows[kind] = await runTuiCheck(kind, ctx)
-  return rows
 }

@@ -51,8 +51,6 @@ export const LABEL_TEXT = Object.freeze({
 })
 
 export const DEFAULT_ITEM = 'T-002'
-export const DEFAULT_RUNG = 'L2'
-export const DEFAULT_CAP = 'L4'
 
 /** Assert the installed ledger agrees with amendment 3 (executable check, not a note). */
 export function labelContract(ledgerQuestions = EVIDENCE_QUESTIONS) {
@@ -248,19 +246,5 @@ export function readState(root, item = DEFAULT_ITEM) {
     missing: safe(() => ledger.missingQuestions(item)),
     verify: safe(() => ledger.verify(item)),
     rung: read && read.state && read.state.items ? read.state.items[item] || null : null,
-  }
-}
-
-/** Produce the descriptor the conformance runner records for a scenario row. */
-export function scenarioEvidence(result) {
-  return {
-    scenario: result.scenario,
-    root: result.root,
-    item: result.item,
-    created: result.created,
-    expect: result.expect,
-    treeChanged: result.treeChanged === true,
-    verify: result.verify,
-    missing: result.missing,
   }
 }

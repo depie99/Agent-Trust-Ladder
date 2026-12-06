@@ -109,14 +109,6 @@ export const ATL_SLOTS = Object.freeze([
  */
 export const ATL_CONSUMED_SLOTS = Object.freeze(['conversation.session.panel.details']);
 
-/** R07 detail surfaces rendered inside the host approval card. */
-export const ATL_APPROVAL_DETAIL = Object.freeze({
-  junction: '[data-atl="junction"]',
-  headline: '[data-atl="junction-headline"]',
-  missing: '[data-atl="junction-missing"]',
-  line: '[data-atl="junction-line"]',
-});
-
 /** Host-owned surfaces ATL must not render into (PREREG R05/R10/R22/R37). */
 export const ATL_HOST_OWNED = Object.freeze({
   approvalCard: 'host ui-approval card + decision controls (ATL renders only conversation.approval.detail)',

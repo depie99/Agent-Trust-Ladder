@@ -254,7 +254,6 @@ async function main() {
   const staticRecords = new Map()
   const liveRecords = new Map()
   for (const record of allRecords) { if (!record || !record.row) continue; (record.phase === 'static' ? staticRecords : liveRecords).set(record.row, record) }
-  const selectedAll = Array.from(new Set([...requested, ...reused]))
   const rows = []
   for (const row of requested.concat(Array.from(reused))) {
     const registryEntry = checks.REGISTRY.find((entry) => entry.row === row)

@@ -199,25 +199,6 @@ async function focusComposer(page) {
   throw new Error('composer never focused');
 }
 
-/**
- * Focus the composer with retries: the editor re-renders while a Session
- * settles, so a stored locator can go stale between resolve and click.
- * @param {object} page - Playwright page.
- * @returns {object} the composer locator.
- */
-async function clickComposer(page) {
-  let lastError = null;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const composer = page.locator('[contenteditable="true"]').first();
-    try {
-      if ((await composer.count()) === 0) { await page.waitForTimeout(500); continue; }
-      await composer.click({ force: true, timeout: 5000 });
-      return composer;
-    } catch (error) { lastError = error; await page.waitForTimeout(400); }
-  }
-  throw new Error('composer not clickable: ' + String(lastError && lastError.message ? lastError.message : lastError).slice(0, 200));
-}
-
 async function run() {
   const options = parseArgs(process.argv.slice(2));
   report.url = options.url;
@@ -245,7 +226,7 @@ async function run() {
     await focusComposer(page);
     await page.keyboard.type('Reply with OK.');
     await page.keyboard.press('Enter');
-    const lineOrCard = await page.waitForFunction(() => Boolean(document.querySelector('[data-atl="card-stopped"]') || document.querySelector('[data-atl="card"]')), null, { timeout }).then((handle) => handle.jsonValue());
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-atl="card-stopped"]') || document.querySelector('[data-atl="card"]')), null, { timeout }).then((handle) => handle.jsonValue());
     const sawLine = await page.evaluate(() => Boolean(document.querySelector('[data-atl="card-stopped"]')));
     const lineText = await page.evaluate(() => { const n = document.querySelector('[data-atl="card-stopped"]'); return n ? (n.textContent || '').trim() : null; });
     const actionRowClean = await page.evaluate(() => {

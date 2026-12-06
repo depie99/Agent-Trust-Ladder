@@ -38,6 +38,7 @@ import { questionLabel } from "./format.mjs";
 import {
   computeSnapshot,
   readQuestions,
+  shortPath,
   STALE_TTL_MS,
   recordGateDecision,
   recordSelection,
@@ -45,7 +46,6 @@ import {
 } from "./store.mjs";
 
 export const JOB_KIND = "atl-verify";
-export const RECHECK_TIMEOUT_MS = 10 * 60 * 1000;
 export const RECHECK_PROGRESS_TEXT = "atl verify T-002 \u00b7 61%";
 
 export function recheckLabel(itemId) {
@@ -440,16 +440,6 @@ export function proposedChange(args, limit) {
   return shown.join("\n") + (truncated || shown.length < lines.length ? "\n\u2026" : "");
 }
 
-function relativePath(value, root) {
-  if (typeof value !== "string" || value.length === 0) return "the workspace";
-  var normalized = value;
-  if (typeof root === "string" && root.length > 0) {
-    var prefix = root.replace(/\/+$/, "") + "/";
-    if (normalized.startsWith(prefix)) normalized = normalized.slice(prefix.length);
-  }
-  return normalized.replace(/^\.\//, "");
-}
-
 /**
  * P6: the approval reason names all three things a person needs: what was held,
  * which evidence is missing, and what would unblock it. One sentence each, in
@@ -464,7 +454,7 @@ function gateReason(context) {
   var itemId = context.itemId;
   var by = record && record.by ? String(record.by) : "the agent";
   var verb = classified.action === "edit" ? "edit" : String(classified.action || "act on");
-  var path = relativePath(classified.path, context.root);
+  var path = shortPath(classified.path, context.root);
   var held = "Held: " + by + " needs L" + String(classified.requiredLevel) + " to " + verb + " " + path
     + "; ATL has earned " + earned.label + ".";
   var questions = context.snapshot && Array.isArray(context.snapshot.questions) ? context.snapshot.questions : [];
@@ -677,7 +667,7 @@ export async function evaluateGate(options) {
       .filter(function (q) { return q && (q.status === "failed" || q.status === "missing"); })
       .map(function (q) { return q.label; })[0] || null;
     var displayVerb = classified.action === "edit" ? "edit" : String(classified.action || "act on");
-    var displayPath = relativePath(classified.path, root);
+    var displayPath = shortPath(classified.path, root);
     var display = "Needs L" + String(classified.requiredLevel) + " to " + displayVerb + " " + displayPath
       + ". Your licence is " + String(earned.label) + ".";
     if (gapLabel) display += " Missing: " + gapLabel + ".";

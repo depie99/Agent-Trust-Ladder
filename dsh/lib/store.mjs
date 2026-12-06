@@ -44,18 +44,6 @@ export const DEFAULT_TOGGLES = Object.freeze({
   tuiField: true,
 });
 
-export const DEFAULT_PLUGIN_CONFIG = Object.freeze({
-  verdict: true,
-  gate: true,
-  panel: true,
-  pins: false,
-  tuiField: true,
-  ladderFile: "references/ladder.md",
-  staleDays: 7,
-  root: "",
-  taskClass: policy.DEFAULT_TASK_CLASS,
-});
-
 function booleanOr(value, fallback) {
   return typeof value === "boolean" ? value : fallback;
 }
@@ -211,7 +199,7 @@ export function selectItemId(state, events, sessionId) {
   return best;
 }
 
-function shortPath(value, root) {
+export function shortPath(value, root) {
   if (typeof value !== "string" || value.length === 0) return "the workspace";
   var normalized = value;
   if (typeof root === "string" && root.length > 0) {
@@ -521,6 +509,8 @@ export function buildSnapshot(options) {
     ageDays: record ? ageDays : null,
     staleDays: staleDays,
     expiresInDays: record ? expiresInDays : null,
+    // Provenance the Trust tab prints ("conformance-seed · tree eaac05a · recorded 18:40").
+    recordedAt: record && newestTs > 0 ? newestTs : null,
   };
 
   var trustTab = null;
@@ -584,10 +574,16 @@ export function buildSnapshot(options) {
       for (var qi = rquestions.length - 1; qi >= 0; qi -= 1) {
         if (rquestions[qi].treeHash) { rtree = shortTree(rquestions[qi].treeHash); break; }
       }
+      var receiptTs = newestEvidenceTs(rrecord);
+      var receiptUpdated = rrecord && typeof rrecord.updated_at === "string" ? Date.parse(rrecord.updated_at) : NaN;
       receiptRows.push({
         itemId: rid,
         href: "/api/atl/trust/receipt?item=" + encodeURIComponent(rid),
         treeHash: rtree,
+        rung: rrecord && rrecord.rung ? String(rrecord.rung) : null,
+        by: rrecord && rrecord.by ? String(rrecord.by) : null,
+        updatedAt: Number.isFinite(receiptUpdated) ? receiptUpdated : null,
+        recordedAt: receiptTs > 0 ? receiptTs : null,
         ok: rstatus === "verified",
         status: rstatus,
         passed: rpassed,

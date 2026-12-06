@@ -235,6 +235,7 @@ function rungOf(snapshot) {
   const level = Number.isFinite(rung.level) ? rung.level : 0;
   return {
     level,
+    cap: rung.cap === undefined ? null : rung.cap,
     label: typeof rung.label === 'string' ? rung.label : 'L' + level,
     name: RUNG_NAMES[Math.max(0, Math.min(RUNG_NAMES.length - 1, level))],
     boundBy: typeof rung.boundBy === 'string' ? rung.boundBy : 'unknown',
@@ -322,86 +323,14 @@ function usePassPulse(running, verified) {
   return active;
 }
 
-/** Short reason text for the card footer, derived from the projection only. */
-function nextActionText(snapshot) {
-  const verdict = verdictOf(snapshot);
-  if (!verdict) return '';
-  if (verdict.status === 'failed') {
-    const failed = questionsOf(snapshot).find((question) => question && question.status === 'failed');
-    const raw = failed && typeof failed.answer === 'string' && failed.answer ? failed.answer : 'the recheck failed';
-    const answer = raw.length > 180 ? raw.slice(0, 177) + '\u2026' : raw;
-    return answer + '; edits keep asking until it passes.';
-  }
-  if (verdict.status === 'stale') {
-    return 'Next: re-run the receipt on the current tree.';
-  }
-  return 'Next: refresh the evidence for this receipt.';
-}
 
-/** Short stamp labels: the board's words, not the question's full sentence. */
-const STAMP_LABELS = ['Changed', 'Why', 'Could break', 'Downstream', 'Objective'];
-
-/** Remaining-life rail shared by the turn card and the Trust pane. */
-function currencyOf(verdict, status) {
-  const daysLeft = Number.isFinite(verdict.expiresInDays) ? verdict.expiresInDays : null;
-  const staleDays = Number.isFinite(verdict.staleDays) ? verdict.staleDays : 7;
-  const pct = daysLeft === null ? 0 : Math.max(4, Math.min(100, Math.round((daysLeft / staleDays) * 100)));
-  const state = daysLeft !== null && daysLeft <= 0 ? 'expired' : (daysLeft !== null && daysLeft <= 2 ? 'low' : 'ok');
-  const text = status === 'stale'
-    ? 'Tree moved \u00B7 re-run the test'
-    : daysLeft === null
-      ? 'No expiry recorded'
-      : daysLeft <= 0
-        ? 'Expired \u00B7 re-sit to renew'
-        : 'Valid ' + daysLeft + ' more day' + (daysLeft === 1 ? '' : 's');
-  return { pct: pct, state: state, text: text };
-}
-
-function CurrencyRail({ verdict, status }) {
-  const currency = currencyOf(verdict, status);
-  return h('div', { 'data-atl': 'currency', 'data-state': currency.state },
-    h('span', { 'data-atl': 'currency-track' },
-      h('span', { 'data-atl': 'currency-fill', style: { width: currency.pct + '%' } }),
-    ),
-    h('span', { 'data-atl': 'currency-text' }, currency.text),
-  );
-}
-
-/** One word for a stamp: the answer's state, not its reputation. */
-function stampWord(status) {
-  if (status === 'ok' || status === 'verified') return 'ok';
-  if (status === 'failed') return 'failed';
-  if (status === 'stale') return 'old';
-  return 'missing';
-}
-
-/** One plain sentence under the task name: what state this receipt is in. */
-function statusLine(status, questions) {
-  const rows = Array.isArray(questions) ? questions : [];
-  const missing = rows.filter((q) => q && q.status === 'missing').map((q) => q.label);
-  const failed = rows.filter((q) => q && q.status === 'failed');
-  if (status === 'failed') {
-    const first = failed[0];
-    return first ? 'Failed \u00B7 ' + first.label + ' \u00B7 re-sit to refresh' : 'Failed \u00B7 the recheck did not pass';
-  }
-  if (status === 'stale') return 'Old proof \u00B7 run the test again';
-  if (missing.length > 0) return 'Missing \u00B7 ' + missing[0];
-  if (status === 'verified') return 'Verified \u00B7 all five answers in';
-  return '';
-}
 
 /** The ATL mark — the single labelled colour exception (R36), drawn from tokens. */
 function mark(size = '') {
   return h('span', { 'data-atl': 'mark', 'data-size': size || undefined, 'aria-hidden': 'true' }, 'A');
 }
 
-function meter(passed, total) {
-  const bars = [];
-  for (let index = 0; index < (total || 5); index += 1) {
-    bars.push(h('span', { key: index, 'data-atl': 'meter-bar', 'data-on': index < passed ? '1' : '0' }));
-  }
-  return h('span', { 'data-atl': 'meter', 'aria-hidden': 'true' }, ...bars);
-}
+
 
 /* ------------------------------------------------------------------------- */
 /* R01/R02/R03 — conversation.chat.turnTail                                   */
@@ -423,48 +352,27 @@ function shortFact(value) {
   return base.length > 48 ? base.slice(0, 47) : base;
 }
 
-/**
- * One evidence row with its inline detail grid (R01).
- * @param {object} props - question projection, index, labels.
- * @returns {object} React element.
- */
-function EvidenceRow({ question, index, label }) {
-  const [expanded, setExpanded] = useState(false);
-  const status = question && question.status ? question.status : 'missing';
-  const answer = question && typeof question.answer === 'string' ? question.answer : '';
-  const facts = question && Array.isArray(question.facts) ? question.facts.filter((fact) => typeof fact === 'string' && fact) : [];
-  const rawFact = facts.length > 0 ? String(facts[0]) : '';
-  const chip = shortFact(rawFact);
-  return h(React.Fragment, null,
-    h('button', {
-      type: 'button',
-      'data-atl': 'evidence-row',
-      'data-status': status,
-      'data-question': EVIDENCE_QUESTIONS[index] || '',
-      'aria-expanded': expanded ? 'true' : 'false',
-      onClick: () => { setExpanded((value) => !value); },
-    },
-      h('span', { 'data-atl': 'evidence-glyph', 'aria-hidden': 'true' }, statusIcon(status)),
-      h('span', { 'data-atl': 'evidence-question' }, label),
-      h('span', { 'data-atl': 'evidence-answer', title: answer || label }, answer || '\u2014'),
-      h('span', { 'data-atl': 'evidence-chip', title: rawFact || status }, chip || status),
-      h('span', { 'data-atl': 'evidence-chevron', 'aria-hidden': 'true' }, chevronIcon()),
-    ),
-    expanded
-      ? h('div', { 'data-atl': 'evidence-detail' },
-        answer ? h('dt', { key: 'a' }, 'Answer') : null,
-        answer ? h('dd', { key: 'av', 'data-atl': 'evidence-answer-full' }, answer) : null,
-        rawFact ? h('dt', { key: 'r' }, 'Receipt') : null,
-        rawFact ? h('dd', { key: 'rv', title: rawFact }, rawFact) : null,
-        facts[1] ? h('dt', { key: 't' }, 'Tree') : null,
-        facts[1] ? h('dd', { key: 'tv' }, String(facts[1])) : null,
-        h('dt', { key: 'res' }, 'Result'), h('dd', { key: 'resv' }, status),
-        question && question.key ? h('dt', { key: 'c' }, 'Ran/Command') : null,
-        question && question.key ? h('dd', { key: 'cv' }, String(question.key)) : null,
-      )
-      : null,
-  );
+/** Local wall-clock HH:MM for a Unix-ms instant ('' when unknown). */
+function clockOf(ms) {
+  if (!Number.isFinite(ms)) return '';
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch { return ''; }
 }
+
+/** Whole days between an instant and now (null when unknown). */
+function daysAgoOf(ms) {
+  if (!Number.isFinite(ms)) return null;
+  return Math.max(0, Math.floor((Date.now() - ms) / 86400000));
+}
+
+/** The label for one ledger question key, from the live projection. */
+function labelOf(questions, key) {
+  const row = (Array.isArray(questions) ? questions : []).find((question) => question && question.key === key);
+  return row && row.label ? String(row.label) : String(key || '');
+}
+
+
 
 /**
  * P1: only the session's latest closed turn renders a verdict; every older turn
@@ -480,18 +388,7 @@ function openTrustTab(ctx, itemId) {
   } catch { /* no sidebar in this frame: the line still renders */ }
 }
 
-/** State in words for the compact chat summary line. */
-function verdictLineText(snapshot, verdict, rung, passed, total) {
-  const questions = questionsOf(snapshot);
-  const failed = questions.filter((q) => q && q.status === 'failed').length;
-  const stale = questions.filter((q) => q && q.status === 'stale').length;
-  const missing = questions.filter((q) => q && q.status === 'missing').length;
-  const base = passed + ' of ' + total + ' verified';
-  if (verdict.status === 'failed') return 'ATL \u00B7 ' + base + ' \u00B7 ' + (failed > 0 ? failed + ' failed' : 'recheck failed');
-  if (verdict.status === 'stale') return 'ATL \u00B7 ' + base + ' \u00B7 evidence stale';
-  if (missing > 0) return 'ATL \u00B7 ' + base + ' \u00B7 ' + missing + ' missing';
-  return 'ATL \u00B7 ' + base + ' \u00B7 ' + rung.label;
-}
+
 
 // turnFinishedCleanly lives in dsh/web/turn.mjs so the tests exercise the same
 // predicate the card uses.
@@ -610,6 +507,7 @@ function RungTrack({ rung, status }) {
 }
 
 function ProofTrack({ questions, onOpen }) {
+  const Cell = typeof onOpen === 'function' ? 'button' : 'div';
   return h('div', { 'data-atl': 'proof-track' },
     ...PROOF_LABELS.map((label, index) => {
       const question = questions[index];
@@ -619,23 +517,26 @@ function ProofTrack({ questions, onOpen }) {
         : state === 'stale' ? 'stale'
           : state === 'failed' ? 'failed'
             : PROOF_METHODS[index];
-      return h('button', {
-        key: label, type: 'button', 'data-atl': 'proof-cell', 'data-state': state,
+      return h(Cell, {
+        key: label, 'data-atl': 'proof-cell', 'data-state': state,
         title: label + (answer ? ' \u00B7 ' + answer : ' \u00B7 no answer'),
-        onClick: () => { if (typeof onOpen === 'function') onOpen(index); },
+        ...(Cell === 'button' ? { type: 'button', onClick: () => onOpen(index) } : {}),
       }, proofIcon(state), h('span', { 'data-atl': 'proof-label' }, label), h('small', { 'data-atl': 'proof-method' }, method));
     }),
   );
 }
 
-function ValidTrack({ verdict, status, treeHash }) {
+function ValidTrack({ verdict, status, treeHash, explain }) {
   const daysLeft = verdict && Number.isFinite(verdict.expiresInDays) ? verdict.expiresInDays : null;
   const voided = status === 'stale';
   const filled = voided ? 0 : (daysLeft === null ? 7 : Math.max(0, Math.min(7, Math.ceil(daysLeft))));
   const warn = !voided && daysLeft !== null && daysLeft <= 2;
+  // The card names the tree it was recorded on; the Trust tab says what the
+  // clock actually covers, because the tree hash is already in the receipt meta.
+  const tail = explain ? ' \u00B7 valid until a covered file changes' : (treeHash ? ' \u00B7 tree ' + treeHash : '');
   const text = voided
     ? 'Void \u00B7 tree moved'
-    : (daysLeft === null ? 'No expiry recorded' : daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left' + (treeHash ? ' \u00B7 ' + treeHash : ''));
+    : (daysLeft === null ? 'No expiry recorded' : daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left' + tail);
   return h('div', { 'data-atl': 'valid-track', 'data-state': voided ? 'void' : warn ? 'warn' : 'ok' },
     h('span', { 'data-atl': 'valid-ticks', 'aria-hidden': 'true' },
       ...Array.from({ length: 7 }, (_, i) => h('i', { key: i, 'data-atl': 'valid-tick', 'data-on': !voided && i < filled ? '1' : '0' }))),
@@ -659,20 +560,25 @@ function nativeCopy(status, questions, rung, verdict) {
   return { title: 'Nothing is held.', sub: 'All five proofs are on this tree.' };
 }
 
+/** Fetch one receipt's markdown through the host route (preview-aware). */
+function fetchReceipt(itemId, href, setText) {
+  const preview = previewDataset();
+  const raw = href || ('api/atl/trust/receipt?item=' + encodeURIComponent(itemId));
+  const target = new URL(raw, document.baseURI);
+  if (preview) target.searchParams.set('preview', preview);
+  void fetch(target.href, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => { setText(body && typeof body.markdown === 'string' && body.markdown ? body.markdown : 'Receipt unavailable.'); })
+    .catch(() => { setText('Receipt unavailable.'); });
+}
+
 function NativeCard(props) {
   const { scope, itemId, questions, status, rung, running, sessionId, ctx, detail, verdict } = props;
   const [receiptText, setReceiptText] = useState('');
   const copy = nativeCopy(status, questions, rung, verdict);
   const openReceipt = () => {
     if (receiptText) { setReceiptText(''); return; }
-    const preview = previewDataset();
-    const raw = props.receiptHref || ('api/atl/trust/receipt?item=' + encodeURIComponent(itemId));
-    const target = new URL(raw, document.baseURI);
-    if (preview) target.searchParams.set('preview', preview);
-    void fetch(target.href, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { setReceiptText(body && typeof body.markdown === 'string' && body.markdown ? body.markdown : 'Receipt unavailable.'); })
-      .catch(() => { setReceiptText('Receipt unavailable.'); });
+    fetchReceipt(itemId, props.receiptHref, setReceiptText);
   };
   return h('div', {
     'data-atl': 'card', 'data-atl-scope': scope, 'data-item': itemId, 'data-status': status,
@@ -702,176 +608,7 @@ function NativeCard(props) {
   );
 }
 
-/* ------------------------------------------------------------------------- */
-/* The Proof Ledger: claims left, proof right, one line open.                 */
-/* ------------------------------------------------------------------------- */
 
-function ledgerStatusSentence(status, questions, detail) {
-  const rows = Array.isArray(questions) ? questions : [];
-  if (detail) {
-    const text = String(detail);
-    return 'Recheck: ' + (text.length > 120 ? text.slice(0, 117) + '\u2026' : text);
-  }
-  const missing = rows.find((q) => q && q.status === 'missing');
-  const failed = rows.find((q) => q && q.status === 'failed');
-  if (status === 'failed') return failed ? 'The recheck failed on ' + failed.label + '.' : 'The recheck did not pass.';
-  if (status === 'stale') return 'The tree moved after this was recorded.';
-  if (missing) return 'Missing ' + missing.label;
-  if (status === 'verified') return 'All five answers are in.';
-  return '';
-}
-
-function sealOf(status, verdict) {
-  const staleDays = Number.isFinite(verdict && verdict.staleDays) ? verdict.staleDays : 7;
-  const daysLeft = Number.isFinite(verdict && verdict.expiresInDays) ? verdict.expiresInDays : null;
-  const ratio = daysLeft === null ? 1 : Math.max(0, Math.min(1, daysLeft / staleDays));
-  let filled = Math.round((1 - ratio) * 7);
-  let state = 'ok';
-  if (daysLeft !== null && daysLeft <= 0) { filled = 7; state = 'spent'; }
-  else if (filled >= 5) state = 'low';
-  if (status === 'stale') { filled = 7; state = 'spent'; }
-  return { filled: Math.max(0, Math.min(7, filled)), state, daysLeft };
-}
-
-function Seal({ status, verdict }) {
-  const seal = sealOf(status, verdict);
-  const text = seal.state === 'spent' ? 'spent' : (seal.daysLeft === null ? 'no expiry' : seal.daysLeft + 'd');
-  const title = seal.state === 'spent' ? 'Evidence spent' : (seal.daysLeft === null ? 'No expiry recorded' : 'Valid ' + seal.daysLeft + ' more day' + (seal.daysLeft === 1 ? '' : 's'));
-  return h('span', { 'data-atl': 'seal', 'data-state': seal.state, title },
-    h('span', { 'data-atl': 'seal-track', 'aria-hidden': 'true' },
-      ...Array.from({ length: 7 }, (_, i) => h('span', { key: i, 'data-atl': 'seal-tick', 'data-on': i < seal.filled ? '1' : '0' }))),
-    h('span', { 'data-atl': 'seal-text' }, text),
-  );
-}
-
-function LedgerRow({ label, index, question, open, onOpen }) {
-  const status = question && question.status ? question.status : 'missing';
-  const answer = question && typeof question.answer === 'string' ? question.answer : '';
-  const facts = question && Array.isArray(question.facts) ? question.facts.filter((f) => typeof f === 'string' && f) : [];
-  const proven = status === 'ok' || status === 'verified';
-  const hasArtifact = facts.length > 0;
-  const base = facts[0] ? shortFact(facts[0]) : '';
-  const proof = question && question.key ? String(question.key) + '.md' : (base.length > 18 ? '…' + base.slice(-17) : base);
-  const detailId = 'atl-evidence-' + index;
-  return h(React.Fragment, null,
-    h('button', {
-      type: 'button', 'data-atl': 'evidence-row', 'data-status': status, 'data-open': open ? '1' : '0',
-      'data-proven': proven ? '1' : '0', 'data-artifact': hasArtifact ? '1' : '0',
-      'aria-expanded': open ? 'true' : 'false', 'aria-controls': detailId,
-      onClick: () => onOpen(index),
-    },
-      h('span', { 'data-atl': 'evidence-glyph', 'data-proven': proven ? '1' : '0', 'aria-hidden': 'true' },
-        statusIcon(status === 'failed' ? 'failed' : status === 'stale' ? 'stale' : proven ? 'ok' : 'missing')),
-      h('span', { 'data-atl': 'evidence-question' }, label),
-      h('span', { 'data-atl': 'evidence-answer', title: answer || label }, answer || 'Not recorded'),
-      h('span', { 'data-atl': 'evidence-chip', title: facts[0] || 'No artifact' }, hasArtifact ? proof : 'No artifact'),
-      h('span', { 'data-atl': 'evidence-chevron', 'aria-hidden': 'true' }, chevronIcon()),
-    ),
-    open ? h('div', { 'data-atl': 'evidence-detail', id: detailId },
-      h('p', { 'data-atl': 'evidence-answer-full' }, answer || 'No answer recorded.'),
-      h('div', { 'data-atl': 'evidence-facts' },
-        h('span', { 'data-atl': 'evidence-fact' },
-          h('span', { 'data-atl': 'evidence-fact-label' }, 'Artifact'),
-          h('code', { title: facts[0] || 'No artifact recorded' }, facts[0] || 'none')),
-        h('span', { 'data-atl': 'evidence-fact' },
-          h('span', { 'data-atl': 'evidence-fact-label' }, 'Result'),
-          h('span', null, status)),
-        question && question.key ? h('span', { 'data-atl': 'evidence-fact' },
-          h('span', { 'data-atl': 'evidence-fact-label' }, 'Ran'),
-          h('code', { title: String(question.key) }, String(question.key))) : null,
-      ),
-    ) : null,
-  );
-}
-
-function LedgerCard(props) {
-  const { itemId, title, by, questions, passed, total, status, treeHash, rung, running, scope, ctx, sessionId, tint } = props;
-  const [open, setOpen] = useState(0);
-  const [receiptText, setReceiptText] = useState('');
-  const meta = [by, treeHash ? 'tree ' + treeHash : null].filter(Boolean).join(' \u00B7 ');
-  const sentence = ledgerStatusSentence(status, questions, props.detail);
-  const openReceipt = () => {
-    if (receiptText) { setReceiptText(''); return; }
-    const preview = previewDataset();
-    const raw = props.receiptHref || ('api/atl/trust/receipt?item=' + encodeURIComponent(itemId));
-    const target = new URL(raw, document.baseURI);
-    if (preview) target.searchParams.set('preview', preview);
-    void fetch(target.href, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { setReceiptText(body && typeof body.markdown === 'string' && body.markdown ? body.markdown : 'Receipt unavailable.'); })
-      .catch(() => { setReceiptText('Receipt unavailable.'); });
-  };
-  return h('div', {
-    'data-atl': 'card', 'data-atl-scope': scope, 'data-item': itemId, 'data-status': status,
-  },
-    tint ? h('div', { 'data-atl': 'recheck-tint', 'data-pulse': running ? '0' : '1', 'aria-hidden': 'true' }) : null,
-    h('div', { 'data-atl': 'card-header' },
-      h('div', { 'data-atl': 'card-summary' },
-        h('div', { 'data-atl': 'card-eyebrow' },
-          h('span', { 'data-atl': 'card-serial' }, 'Receipt ' + itemId),
-          h('span', { 'data-atl': 'card-score' }, passed + ' / ' + total)),
-        h('h2', { 'data-atl': 'card-title', title }, title),
-        meta ? h('div', { 'data-atl': 'card-sub', title: meta }, meta) : null,
-        h('p', { 'data-atl': 'card-status', 'data-status': status }, sentence),
-      ),
-      h('div', { 'data-atl': 'card-side' },
-        h('span', { 'data-atl': 'rung-pill', title: rung.name }, rung.label),
-        h(Seal, { status, verdict: props.verdict }),
-      ),
-    ),
-    h('div', { 'data-atl': 'evidence-list', role: 'list' },
-      ...EVIDENCE_QUESTIONS.map((label, index) => h(LedgerRow, {
-        key: label, label, index, question: questions[index], open: index === open, onOpen: setOpen,
-      })),
-    ),
-    h('div', { 'data-atl': 'card-footer' },
-      h('div', { 'data-atl': 'card-actions' },
-        h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'quiet', onClick: openReceipt },
-          receiptText ? 'Hide receipt' : 'Receipt'),
-        scope === 'turn' ? h('button', {
-          type: 'button', 'data-atl': 'verdict-line-open', 'data-emphasis': 'quiet',
-          onClick: () => openTrustTab(ctx, itemId),
-        }, 'Trust tab') : null,
-        h('button', {
-          type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running,
-          onClick: () => { void postAction({ action: 'recheck', itemId, sessionId: sessionId || null }); },
-        }, running ? h(React.Fragment, null, h('span', { 'data-atl': 'spinner', 'aria-hidden': 'true' }), 'Rechecking\u2026') : 'Re-sit test'),
-      ),
-    ),
-    receiptText ? h(ReceiptView, { text: receiptText, onClose: () => setReceiptText('') }) : null,
-  );
-}
-
-/**
- * The verdict body: header, five rows, receipt and both actions. It renders in
- * the Trust tab (P3), so the actions are available at 5/5 too.
- * @param {object} props - sessionId, ctx.
- * @returns {object|null} React element or null (fail quiet).
- */
-function VerdictCard(props) {
-  // Hooks FIRST and unconditionally: the branches below must never change the
-  // hook order (a conditional hook throws and the host unmounts the entry).
-  const snapshot = useSnapshot(props.sessionId);
-  const running = recheckRunning(snapshot);
-  const complete = isFiveOfFive(snapshot);
-  const pulse = usePassPulse(running, complete);
-  const tint = running || pulse;
-  if (!snapshot) return null;
-  if (!hasVerdict(snapshot)) return null;
-  if (!surfaceEnabled(snapshot, ['verdict'])) return null;
-  const verdict = verdictOf(snapshot);
-  const rung = rungOf(snapshot);
-  const passed = Number.isFinite(verdict.passed) ? verdict.passed : 0;
-  const total = Number.isFinite(verdict.total) ? verdict.total : 5;
-  return h(NativeCard, {
-    scope: 'tab', itemId: String(verdict.itemId), questions: questionsOf(snapshot),
-    passed, total, status: String(verdict.status), treeHash: verdict.treeHash, rung, verdict,
-    running, sessionId: props.sessionId, ctx: props.ctx, tint,
-    receiptHref: snapshot.receipt && typeof snapshot.receipt.href === 'string' ? snapshot.receipt.href : '',
-  });
-}
-
-/* ------------------------------------------------------------------------- */
 /* R07 detail — conversation.approval.detail                                  */
 /* ------------------------------------------------------------------------- */
 
@@ -912,25 +649,58 @@ function ApprovalDetail(props) {
 
 function ApprovalDetailBody(props) {
   const snapshot = useSnapshot(props.sessionId);
-  if (!snapshot) return props.command ? h('pre', { 'data-atl': 'approval-command' }, String(props.command)) : null;
+  const fallback = props.command ? h('pre', { 'data-atl': 'approval-command' }, String(props.command)) : null;
+  if (!snapshot) return fallback;
   if (!surfaceEnabled(snapshot, ['gate'])) return null;
-  const gate = gatesOpen(snapshot)[0];
-  if (!gate) {
-    return props.command ? h('pre', { 'data-atl': 'approval-command' }, String(props.command)) : null;
-  }
+  // The host opens one approval at a time and a queue can hold older gates: the
+  // pending call is the newest gate, never the first one by id.
+  const openGates = gatesOpen(snapshot).filter((entry) => entry && entry.kind === 'gate');
+  const gate = openGates.length > 0 ? openGates[openGates.length - 1] : null;
+  // The host owns the decision chrome; this slot only carries ATL's gate. Any
+  // other approval keeps the host's own detail.
+  if (!gate) return fallback;
+  const questions = questionsOf(snapshot);
+  const rung = rungOf(snapshot);
+  const verdict = verdictOf(snapshot) || {};
+  const status = String(verdict.status || 'missing');
+  const level = Number.isFinite(rung.level) ? Math.max(0, Math.min(7, rung.level)) : 0;
+  const nextLabel = 'L' + Math.min(7, level + 1);
+  const missingKeys = Array.isArray(gate.missing) && gate.missing.length > 0
+    ? gate.missing
+    : questions.filter((question) => question && question.status === 'missing').map((question) => question.key);
+  const staleKeys = Array.isArray(gate.stale) ? gate.stale : [];
+  const failedKeys = Array.isArray(gate.failed) ? gate.failed : [];
+  const need = failedKeys.length > 0
+    ? 'The last re-sit failed on ' + labelOf(questions, failedKeys[0]) + '.'
+    : staleKeys.length > 0
+      ? staleKeys.length + ' answer' + (staleKeys.length === 1 ? ' is' : 's are') + ' stale; a re-sit re-records them.'
+      : missingKeys.length === 0
+        ? 'All five proofs hold; the ' + nextLabel + ' cap holds this call.'
+        : missingKeys.length === 1
+          ? 'One proof is missing: ' + labelOf(questions, missingKeys[0])
+          : missingKeys.length + ' proofs are missing; next is ' + labelOf(questions, missingKeys[0]) + '.';
   const preview = typeof gate.preview === 'string' ? gate.preview : '';
   const lines = preview ? preview.split('\n') : [];
-  return h('div', { 'data-atl': 'junction', 'data-item': gate.itemId ? String(gate.itemId) : undefined },
-    h('div', { 'data-atl': 'junction-meta' },
-      'ATL GATE'
-        + (gate.itemId ? ' \u00B7 ' + String(gate.itemId) : '')
-        + (gate.earnedLabel ? ' \u00B7 ' + String(gate.earnedLabel) : ''),
+  const file = typeof gate.title === 'string' ? gate.title.replace(/^edit\s+/, '') : '';
+  const breakRow = questions.find((question) => question && question.key === 'what-could-break');
+  const breakAnswer = breakRow && typeof breakRow.answer === 'string' ? breakRow.answer : '';
+  return h('div', { 'data-atl': 'junction', 'data-item': gate.itemId ? String(gate.itemId) : undefined, 'data-status': status },
+    h('div', { 'data-atl': 'junction-meta' }, 'Needs your approval' + (gate.itemId ? ' \u00B7 ' + String(gate.itemId) : '')),
+    h('p', { 'data-atl': 'junction-need' }, need),
+    h('div', { 'data-atl': 'junction-strips' },
+      h('div', { 'data-atl': 'junction-strip' },
+        h('span', { 'data-atl': 'junction-strip-label' }, 'Rung'),
+        h(RungTrack, { rung, status })),
+      h('div', { 'data-atl': 'junction-strip' },
+        h('span', { 'data-atl': 'junction-strip-label' }, 'Proof'),
+        h(ProofTrack, { questions })),
+      h('div', { 'data-atl': 'junction-strip' },
+        h('span', { 'data-atl': 'junction-strip-label' }, 'Valid'),
+        h(ValidTrack, { verdict, status, treeHash: verdict.treeHash })),
     ),
-    // The card above states the need in one sentence; the detail carries what
-    // text cannot show — the change itself.
     lines.length > 0
       ? h('div', { 'data-atl': 'junction-change' },
-        h('div', { 'data-atl': 'junction-change-label' }, 'Proposed change'),
+        h('div', { 'data-atl': 'junction-file', title: file || 'Proposed change' }, file || 'Proposed change'),
         ...lines.map((line, index) => h('div', {
           key: 'l' + index,
           'data-atl': 'junction-line',
@@ -938,6 +708,11 @@ function ApprovalDetailBody(props) {
         }, line)),
       )
       : null,
+    breakAnswer
+      ? h('p', { 'data-atl': 'junction-break' },
+        h('span', { 'data-atl': 'junction-break-label' }, 'Could break: '), breakAnswer)
+      : null,
+    h('p', { 'data-atl': 'junction-note' }, 'Recorded as approved by you. Not refunded. It does not raise your rung.'),
   );
 }
 
@@ -1320,7 +1095,11 @@ function TrustTabBody(props) {
       ? rung.label + ' earned. The last re-sit failed.'
       : missing.length > 0
         ? rung.label + ' earned. ' + nextLabel + ' needs ' + missing.length + ' more proof' + (missing.length === 1 ? '' : 's') + '.'
-        : rung.label + ' earned. ' + nextLabel + ' is covered.';
+        : rung.level >= 7
+          ? rung.label + ' earned. This is the top rung.'
+          : rung.label + ' earned. ' + (String(rung.cap) === 'class'
+            ? nextLabel + ' is held by the task-class ceiling.'
+            : String(rung.cap) === nextLabel ? nextLabel + ' is the cap.' : nextLabel + ' is covered.');
   const byLevel = new Map(ladder.map((entry, index) => [Number.isFinite(entry.level) ? entry.level : index, entry]));
   const currentRow = byLevel.get(rung.level);
   const nextRow = byLevel.get(nextLevel);
@@ -1328,18 +1107,17 @@ function TrustTabBody(props) {
   const recheck = () => { void postAction({ action: 'recheck', itemId, sessionId: props.sessionId || null }); };
   const openReceipt = () => {
     if (receiptText) { setReceiptText(''); return; }
-    const preview = previewDataset();
-    const raw = snapshot.receipt && typeof snapshot.receipt.href === 'string' ? snapshot.receipt.href : ('api/atl/trust/receipt?item=' + encodeURIComponent(itemId));
-    const target = new URL(raw, document.baseURI);
-    if (preview) target.searchParams.set('preview', preview);
-    void fetch(target.href, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { setReceiptText(body && typeof body.markdown === 'string' && body.markdown ? body.markdown : 'Receipt unavailable.'); })
-      .catch(() => { setReceiptText('Receipt unavailable.'); });
+    fetchReceipt(itemId, snapshot.receipt && typeof snapshot.receipt.href === 'string' ? snapshot.receipt.href : '', setReceiptText);
   };
   const reason = trust && Array.isArray(trust.whyNot) && trust.whyNot.length > 0
     ? (typeof trust.whyNot[0] === 'string' ? trust.whyNot[0] : String(trust.whyNot[0].text || ''))
     : '';
+  const recordedClock = verdict && Number.isFinite(verdict.recordedAt) ? clockOf(verdict.recordedAt) : '';
+  const receiptMeta = [
+    verdict && verdict.by ? String(verdict.by) : '',
+    verdict && verdict.treeHash ? 'tree ' + String(verdict.treeHash) : '',
+    recordedClock ? 'recorded ' + recordedClock : (verdict && Number.isFinite(verdict.ageDays) ? verdict.ageDays + 'd ago' : ''),
+  ].filter(Boolean).join(' \u00B7 ');
   return h('div', { 'data-atl': 'trust-tab', 'data-item': itemId || undefined },
     h('div', { 'data-atl': 'trust-head' },
       h('div', null,
@@ -1358,7 +1136,9 @@ function TrustTabBody(props) {
           const name = entry.name || RUNG_NAMES[Math.max(0, Math.min(7, level))];
           const isCurrent = level === rung.level;
           const isNext = level === nextLevel && !isCurrent;
-          const meta = isCurrent ? 'you are here' : isNext ? ('next \u00B7 ' + (missing.length || 1) + ' missing') : 'held';
+          // The store already words the next row ("next \u00B7 class ceiling", "next \u00B7 1 missing"); trust it.
+          const storedWhy = entry.why && String(entry.why).trim() ? String(entry.why) : '';
+          const meta = isCurrent ? 'you are here' : storedWhy || (isNext ? 'next' : 'held');
           return h('div', { key: 'ladder-' + level, 'data-atl': 'ladder-row', 'data-state': isCurrent ? 'earned' : isNext ? 'next' : 'held' },
             h('b', null, 'L' + level), h('span', { 'data-atl': 'ladder-name' }, name), h('span', { 'data-atl': 'ladder-meta' }, meta));
         }),
@@ -1371,7 +1151,7 @@ function TrustTabBody(props) {
         h('div', { 'data-atl': 'trust-section-title' }, 'Receipt ' + itemId),
         h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'ghost', onClick: openReceipt }, receiptText ? 'Hide' : 'Receipt'),
       ),
-      h('div', { 'data-atl': 'receipt-meta', title: [verdict && verdict.by ? String(verdict.by) : '', verdict && verdict.treeHash ? 'tree ' + String(verdict.treeHash) : '', verdict && Number.isFinite(verdict.ageDays) ? verdict.ageDays + 'd ago' : ''].filter(Boolean).join(' \u00B7 ') }, [verdict && verdict.by ? String(verdict.by) : '', verdict && verdict.treeHash ? 'tree ' + String(verdict.treeHash) : '', verdict && Number.isFinite(verdict.ageDays) ? verdict.ageDays + 'd ago' : ''].filter(Boolean).join(' \u00B7 ')),
+      h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
       ...questions.map((question, index) => {
         const state = proofState(question);
         const missingIndex = questions.findIndex((q) => q && q.status === 'missing');
@@ -1391,23 +1171,38 @@ function TrustTabBody(props) {
             h('span', { 'data-atl': 'evidence-chevron', 'aria-hidden': 'true' }, chevronIcon()),
           ),
           open ? h('div', { 'data-atl': 'evidence-detail' },
+            state !== 'ok' && state !== 'verified'
+              ? h('div', { 'data-atl': 'receipt-run' },
+                h('code', { title: 'Runs the evidence recheck for ' + (itemId || 'this receipt') }, '$ /verify'))
+              : null,
             h('p', { 'data-atl': 'evidence-answer-full' }, question && question.answer ? String(question.answer) : 'Not run. ' + nextLabel + ' needs this proof, and nothing else.'),
-            h('div', { 'data-atl': 'receipt-run' },
-              question && question.key ? h('code', null, String(question.key)) : null,
-              state !== 'ok' && state !== 'verified' ? h('button', { type: 'button', 'data-atl': 'run-it', onClick: recheck }, 'Run it') : null),
+            state !== 'ok' && state !== 'verified' ? h('button', { type: 'button', 'data-atl': 'run-it', onClick: recheck }, 'Run it') : null,
           ) : null,
         );
       }),
-      h(ValidTrack, { verdict, status, treeHash: verdict && verdict.treeHash }),
+      h(ValidTrack, { verdict, status, explain: true }),
       receiptText ? h(ReceiptView, { text: receiptText, onClose: () => setReceiptText('') }) : null,
     ),
     h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-title' }, 'Receipts'),
-      ...(receipts.length > 0 ? receipts : (verdict ? [{ itemId: String(verdict.itemId), ok: status === 'verified', treeHash: verdict.treeHash }] : [])).slice(0, 5).map((receipt, index) => h('div', { key: 'receipt-' + index, 'data-atl': 'receipt-row' },
-        h('span', { 'data-atl': 'receipt-id' }, String(receipt && receipt.itemId ? receipt.itemId : '')),
-        h('span', { 'data-atl': 'receipt-dots' }, ...Array.from({ length: 5 }, (_, i) => h('span', { key: i, 'data-atl': 'receipt-dot', 'data-on': receipt && receipt.ok ? '1' : (i < 4 ? '1' : '0') }))),
-        h('span', { 'data-atl': 'receipt-meta' }, receipt && receipt.treeHash ? String(receipt.treeHash) : ''),
-      )),
+      ...(receipts.length > 0 ? receipts : (verdict ? [{ itemId: String(verdict.itemId), ok: status === 'verified', passed: verdict.passed, total: verdict.total, updatedAt: verdict.recordedAt }] : [])).slice(0, 5).map((receipt, index) => {
+        const fullId = String(receipt && receipt.itemId ? receipt.itemId : '');
+        const shortId = fullId.length > 18 ? fullId.slice(0, 17) + '\u2026' : fullId;
+        const passed = Number.isFinite(receipt && receipt.passed) ? receipt.passed : (receipt && receipt.ok ? 5 : 4);
+        const total = Number.isFinite(receipt && receipt.total) ? receipt.total : 5;
+        const age = daysAgoOf(receipt && receipt.updatedAt);
+        // A finished receipt names the rung it earned; a partial one counts proofs.
+        const rawRung = receipt && receipt.rung ? String(receipt.rung) : '';
+        const rungLabel = rawRung ? (/^L\d/.test(rawRung) ? rawRung : 'L' + rawRung) : 'verified';
+        const meta = passed >= total
+          ? [rungLabel, age !== null ? age + 'd ago' : ''].filter(Boolean).join(' \u00B7 ')
+          : passed + ' of ' + total;
+        return h('div', { key: 'receipt-' + index, 'data-atl': 'receipt-row' },
+          h('span', { 'data-atl': 'receipt-id', title: fullId }, shortId),
+          h('span', { 'data-atl': 'receipt-dots' }, ...Array.from({ length: total }, (_, i) => h('span', { key: i, 'data-atl': 'receipt-dot', 'data-on': i < passed ? '1' : '0' }))),
+          h('span', { 'data-atl': 'receipt-meta' }, meta),
+        );
+      }),
     ),
   );
 }

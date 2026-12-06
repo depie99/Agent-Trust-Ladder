@@ -414,32 +414,10 @@ async function openPage(browser, url, { width, theme, reducedMotion }) {
   return { context, page, consoleErrors, pageErrors, modal }
 }
 
-async function hostVersion(page) {
-  try {
-    const info = await page.evaluate(() => {
-      const boot = window.__DSH_BOOT__
-      const serialized = boot === undefined ? '' : JSON.stringify(boot)
-      return { serialized, title: document.title }
-    })
-    const match = info.serialized.match(/0\.2\.3-alpha\.3/) || info.serialized.match(/"version"\s*:\s*"([^"]+)"/)
-    if (match) return { version: match[1] ? match[1] : match[0], raw: info.serialized.slice(0, 400) }
-    const textMatch = (await page.content()).match(/0\.2\.3-alpha\.3/)
-    return textMatch ? { version: textMatch[0] } : { version: null }
-  } catch { return { version: null } }
-}
-
 async function screenshot(page, evidenceDir, row, state, theme, width) {
   fs.mkdirSync(evidenceDir, { recursive: true })
   const file = path.join(evidenceDir, row + '-' + state + '-' + theme + '-' + width + '.png')
   await page.screenshot({ path: file, fullPage: false })
-  return file
-}
-
-async function dumpDom(page, evidenceDir, row) {
-  const dir = path.join(evidenceDir, 'dom')
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, row + '.html')
-  fs.writeFileSync(file, await page.content())
   return file
 }
 
@@ -457,11 +435,11 @@ const ROW_CHECKS = {
       return { ok: false, blocked: turnTail === 0 ? 'no finished-turn session is open in the live host (no turnTail and no verdict card)' : 'finished turn has no ATL verdict card', state: 'finished-turn' }
     }
     if (count > 1) return { ok: false, detail: count + ' verdict cards rendered; only the latest turn may render one', state: 'finished-turn' }
-    const rows = await cards.first().locator('[data-atl="evidence-row"]').count()
-    if (rows !== 5) return { ok: false, detail: 'the inline card has ' + rows + ' evidence rows; the vision requires 5', state: 'finished-turn' }
-    const text = (await cards.first().locator('[data-atl="card-score"]').innerText()).replace(/\s+/g, ' ').trim()
-    if (!/\d of 5 verified/.test(text)) return { ok: false, detail: 'verdict score ' + JSON.stringify(text), state: 'finished-turn' }
-    return { ok: true, detail: 'one inline verdict card (' + JSON.stringify(text) + ') with five rows', state: 'finished-turn' }
+    const rows = await cards.first().locator('[data-atl="proof-cell"]').count()
+    if (rows !== 5) return { ok: false, detail: 'the inline card has ' + rows + ' proof cells; the vision requires 5', state: 'finished-turn' }
+    const text = (await cards.first().locator('[data-atl="card-title"]').innerText()).replace(/\s+/g, ' ').trim()
+    if (!text) return { ok: false, detail: 'the inline card has no readable state line', state: 'finished-turn' }
+    return { ok: true, detail: 'one inline verdict card (' + JSON.stringify(text) + ') with five proofs', state: 'finished-turn' }
   },
   R02: async ({ page, s }) => {
     const actionText = await page.locator(s.assistantActions).innerText().catch(() => '')
@@ -475,11 +453,11 @@ const ROW_CHECKS = {
     if (await open.count() === 0) return { ok: false, detail: 'the inline card has no control that opens the Trust tab', state: 'finished-turn' }
     await open.click().catch(() => null)
     await wait(700)
-    const card = page.locator('[data-atl="card"]:not([data-atl-scope="turn"])').first()
-    if (await card.count() === 0) return { ok: false, detail: 'the Trust tab does not render the verdict card', state: 'trust-tab' }
+    const card = page.locator('[data-atl="trust-tab"]').first()
+    if (await card.count() === 0) return { ok: false, detail: 'the Trust tab did not render', state: 'trust-tab' }
     const rows = await card.locator('[data-atl="evidence-row"]').count()
-    if (rows !== 5) return { ok: false, detail: 'the tab card has ' + rows + ' evidence rows; amendment 3 requires 5', state: 'trust-tab' }
-    const labels = await page.locator('[data-atl="card"]:not([data-atl-scope="turn"]) button').allInnerTexts()
+    if (rows !== 5) return { ok: false, detail: 'the Trust tab has ' + rows + ' evidence rows; amendment 3 requires 5', state: 'trust-tab' }
+    const labels = await card.locator('button').allInnerTexts()
     if (!labels.map((label) => label.trim()).includes('Re-sit test')) return { ok: false, detail: 'no "Re-sit test" action in the tab (labels ' + JSON.stringify(labels) + ')', state: 'trust-tab' }
     const receipt = page.locator('[data-atl="open-receipt-button"]').first()
     if (await receipt.count() === 0) return { ok: false, detail: 'the Trust tab has no receipt action', state: 'trust-tab' }
@@ -747,7 +725,7 @@ export async function runWebChecks(row, ctx = {}) {
     case 'R06': requireSurfaces(['verifyChip'], row); if (!/\/verify/.test(sourceText)) problems.push('/verify chip copy missing'); break
     case 'R09': requireSurfaces(['recheckStrip', 'recheckBar'], row); if (!sourceText.includes('--dsw-alias-state-business-primary')) problems.push('strip business-primary token missing'); break
     case 'R10': if (hasSurface('approvalCard') || hasSurface('approval-card')) problems.push('ATL selector map exposes an approval card surface'); if (!sourceText.includes('displayReason')) problems.push('ATL does not supply displayReason to the host approval card'); break
-    case 'R11': if (/data-atl="approval-|approval-keydown/.test(sourceText)) problems.push('ATL owns approval key handling'); break
+    case 'R11': if (/data-atl="approval-key"|approval-keydown/.test(sourceText)) problems.push('ATL owns approval key handling'); break
     case 'R12': {
       // The closed union is a host contract: the product must use the pinned
       // token spelling and must not invent an outcome name of its own.

@@ -42,7 +42,6 @@ export var CONTEXT_CAP = 2;          // evidence scoped to another path caps at 
 export var OUT_OF_SCOPE_CAP = 1;     // changes outside the workspace are L1
 export var EDIT_REQUIRED_LEVEL = 3;  // "Rowan needs L3 to edit runtime/forms/validate.ts"
 export var COMMAND_REQUIRED_LEVEL = 2;
-export var CAPS = Object.freeze(["class", "context", "irreversibility", "freshness"]);
 
 var EDITABLE_TOOL_NAMES = new Set([
   "write", "edit", "apply_patch", "write_file", "edit_file", "create_file",
@@ -77,14 +76,6 @@ export function labelForLevel(level) {
   var value = Number(level);
   if (!Number.isInteger(value) || value < 0 || value > 7) return null;
   return "L" + value;
-}
-
-export function nameForLevel(level) {
-  return Object.prototype.hasOwnProperty.call(LEVEL_NAMES, level) ? LEVEL_NAMES[level] : null;
-}
-
-export function isValidLevel(level) {
-  return Number.isInteger(level) && level >= 0 && level <= 7;
 }
 
 export function classCeiling(taskClass) {
