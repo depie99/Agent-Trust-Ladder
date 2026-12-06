@@ -60,6 +60,8 @@ dsh --profile atl web
 
 The adapter declares its supported DSH range in `engines.dsh`; recheck it when moving to another DSH release. For a portable archive, run `npm pack --ignore-scripts` inside `dist/plugins/deepseek` and install the resulting `.tgz`. Inside the harness the adapter adds native tools, slash commands, jobs, action cards with an approval gate, a directory picker, a right-sidebar task-board tab, and a Control Plane panel that persists across tab switches.
 
+On a completed assistant message, **Send to ATL** offers four capture kinds (Standard spec, Quick task, Bug investigation, Verification). Sending creates or reuses exactly one Plan Studio draft for that session message and shows the draft id inline; nothing is approved or run by the capture.
+
 The ATL panel shows the full interactive Control Plane by default. A profile can opt into the native ATL task panel, which renders task status from the project's ATL daemon in host styling instead of embedding the Control Plane. Add this to the profile's `cordis.patch.yml` — a patch replaces the whole `config`, and ATL reads only the keys it lists:
 
 ```yaml
