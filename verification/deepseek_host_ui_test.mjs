@@ -13,6 +13,11 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "atl-dsh-host-"));
 const project = path.join(scratch, "app");
 fs.mkdirSync(project, { recursive: true });
+// The recorded-workspace fallback must not read the developer's real ATL home.
+const atlHome = path.join(scratch, "atl-home");
+fs.mkdirSync(atlHome, { recursive: true });
+const previousAtlHome = process.env.ATL_HOME;
+process.env.ATL_HOME = atlHome;
 
 // A spy host: records tool calls, answers atl_control_plane without servers.
 function spyHost() {
@@ -106,9 +111,14 @@ try {
   assert.equal(bare.actionCards, false);
   assert.equal(bare.directoryPicker, false);
 
-  // 5. The host registry is the only project source.
-  await assert.rejects(() => resolveProject({}), /No ATL project is active/);
+  // 5. The host registry is the project source; an older recorded workspace
+  //    is only a fallback when the registry has no usable row.
+  assert.equal(await resolveProject({ workspaceRegistry: { active: async () => ({ path: project }) } }), path.resolve(project));
   assert.equal(await resolveProject({ workspaceRegistry: { list: async () => [{ path: project }] } }), path.resolve(project));
+  fs.writeFileSync(path.join(atlHome, 'workspace.json'), JSON.stringify({ project }));
+  assert.equal(await resolveProject({ workspaceRegistry: { list: async () => [] } }), path.resolve(project), 'the recorded workspace is a last-resort fallback');
+  fs.unlinkSync(path.join(atlHome, 'workspace.json'));
+  await assert.rejects(() => resolveProject({}), /No ATL project is active/);
 
   // 6. withHostJob uses dsh-jobs when present and runs directly otherwise.
   let jobTitle = null;
@@ -130,7 +140,7 @@ try {
   //    in the clean profile.
   const pluginModule = await import("../plugins/deepseek.mjs");
   const required = Array.isArray(pluginModule.inject) ? pluginModule.inject : Object.keys(pluginModule.inject);
-  assert.ok(required.includes("tools"), "tools remain a real requirement");
+  assert.deepEqual(required, ["tools"], "only tools is a hard requirement; host surfaces degrade through the reflector");
   assert.ok(!required.includes("actionCards"), "actionCards must never be a hard requirement: a clean web profile does not provide it");
   const cordisLike = {
     reflect: { get: name => name === "actionCards" ? undefined : undefined },
@@ -141,5 +151,7 @@ try {
 
   console.log("PASS: DeepSeek host integrations use current command/job/action-card contracts, native task tab, and the host workspace registry");
 } finally {
+  if (previousAtlHome === undefined) delete process.env.ATL_HOME;
+  else process.env.ATL_HOME = previousAtlHome;
   fs.rmSync(scratch, { recursive: true, force: true });
 }

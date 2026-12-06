@@ -9,6 +9,7 @@
 // never breaks tool loading. `applyHostIntegrations` returns a report of what
 // actually registered, so tests and diagnostics see the truth.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const normalized = value => typeof value === 'string' ? value : value?.path;
@@ -27,7 +28,14 @@ export function optionalService(ctx, name) {
 // the host registry is the source of truth and ATL projects itself onto it —
 // no second registry maintained by the plugin.
 export async function resolveProject(ctx) {
-  const registry = ctx?.workspaceRegistry;
+  const registry = optionalService(ctx, 'workspaceRegistry');
+  for (const getter of ['active', 'current', 'getActive']) {
+    if (typeof registry?.[getter] === 'function') {
+      const workspace = await registry[getter]();
+      if (normalized(workspace)?.trim()) return path.resolve(normalized(workspace).trim());
+      if (typeof workspace?.root === 'string' && workspace.root.trim()) return path.resolve(workspace.root.trim());
+    }
+  }
   if (typeof registry?.list === 'function') {
     const list = await registry.list();
     const rows = Array.isArray(list) ? list : [];
@@ -43,17 +51,25 @@ export async function resolveProject(ctx) {
     const first = rows.find(row => normalized(row)?.trim());
     if (first) return path.resolve(normalized(first).trim());
   }
+  // Older profiles may still hold the dock's recorded project. Until that
+  // record is retired (#13), a registry with no usable row must not push
+  // commands onto an arbitrary first workspace: use the recorded path or fail.
+  try {
+    const stored = JSON.parse(fs.readFileSync(path.join(process.env.ATL_HOME || path.join(os.homedir(), '.atl'), 'workspace.json'), 'utf8')).project;
+    if (typeof stored === 'string' && stored.trim() && fs.existsSync(stored.trim())) return path.resolve(stored.trim());
+  } catch { /* no record yet */ }
   throw new Error('No ATL project is active. Add one with /atl-add (folder picker) or open a workspace first.');
 }
 
 // Long commands live in the host when dsh-jobs is available, so progress and
 // cancel survive reloads; otherwise they run directly as before.
 export async function withHostJob(ctx, title, work, callerSignal = undefined) {
-  if (typeof ctx?.jobs?.start === 'function' && typeof ctx?.jobs?.wait === 'function') {
+  const jobs = optionalService(ctx, 'jobs');
+  if (typeof jobs?.start === 'function' && typeof jobs?.wait === 'function') {
     const controller = new AbortController();
     const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
     let value, failure;
-    const id = ctx.jobs.start({ kind: 'atl-command', label: title, run: () => {
+    const id = jobs.start({ kind: 'atl-command', label: title, run: () => {
       const done = Promise.resolve().then(() => work(signal)).then(result => {
         value = result;
         return { status: 'completed', ...(typeof result === 'string' ? { result } : {}) };
@@ -63,7 +79,7 @@ export async function withHostJob(ctx, title, work, callerSignal = undefined) {
       });
       return { cancel: reason => controller.abort(reason), done };
     } });
-    const settled = await ctx.jobs.wait(id, 10 * 60 * 1000, undefined, callerSignal);
+    const settled = await jobs.wait(id, 10 * 60 * 1000, undefined, callerSignal);
     if (settled.status !== 'completed') throw failure || new Error(settled.status === 'killed' ? 'ATL command was cancelled.' : 'ATL command failed.');
     return value;
   }
@@ -186,14 +202,18 @@ function approvalCardKind(ctx, host, cards) {
 // in-app browser for remote sessions) and registers the workspace with the
 // host's own registry before ATL initializes it.
 export async function addRepository(ctx, host, signal) {
-  const capability = await ctx?.directoryPicker?.capability?.();
-  if (capability?.kind !== 'native' || typeof capability.pick !== 'function') throw new Error('This host does not expose a native directory picker.');
-  const chosen = await capability.pick(signal);
+  const picker = optionalService(ctx, 'directoryPicker');
+  const capability = await picker?.capability?.();
+  const pick = capability?.kind === 'native' && typeof capability.pick === 'function'
+    ? value => capability.pick(value)
+    : typeof picker?.pick === 'function' ? value => picker.pick(value) : null;
+  if (!pick) throw new Error('This host does not expose a directory picker; add the repository from the ATL connection assistant instead.');
+  const chosen = await pick(signal);
   if (chosen == null || !String(chosen).trim()) return 'Cancelled; no project was opened.';
   const project = path.resolve(String(chosen).trim());
   if (!path.isAbsolute(project)) throw new Error('The picker returned a non-absolute path; ATL projects must be absolute.');
   if (!fs.existsSync(project) || !fs.statSync(project).isDirectory()) throw new Error(`Not a directory: ${project}`);
-  const registry = ctx?.workspaceRegistry;
+  const registry = optionalService(ctx, 'workspaceRegistry');
   const registered = typeof registry?.resolveByPath === 'function' ? await registry.resolveByPath(project) : null;
   if (!registered) {
     if (typeof registry?.create !== 'function') throw new Error('The host workspace registry cannot add directories in this version. Add the folder in the host, then run /atl.');
@@ -237,7 +257,7 @@ function escapeHtml(value) {
 // never travels argv: registration passes --key-env so the daemon reads the
 // variable from its own environment.
 export function detectHostRelay(ctx, env = process.env) {
-  for (const surface of [ctx?.modelRouting, ctx?.models]) {
+  for (const surface of [optionalService(ctx, 'modelRouting'), optionalService(ctx, 'models')]) {
     if (surface && typeof surface.list === 'function') {
       try {
         const route = surface.list();
@@ -265,10 +285,11 @@ export async function ensureHostProvider(ctx, host, { env = process.env } = {}) 
     catch { /* unparseable output is treated as an empty registry */ }
     const existing = providers.find(provider => provider.id === 'host');
     if (existing) return { hostProvider: existing.base_url === relay.endpoint ? 'registered' : `registered (different endpoint: ${existing.base_url || 'none'})` };
-    const args = ['provider', 'add', 'host', '--worker', 'openai-http', '--base-url', relay.endpoint];
+    const args = ['provider', 'add', 'host', '--worker', 'openai-http', '--protocol', 'openai', '--base-url', relay.endpoint];
     if (relay.models.length) args.push('--model', relay.models[0]);
-    if (relay.source === 'env') args.push('--key-env', 'ATL_HOST_RELAY_KEY');
-    else return { hostProvider: 'unavailable (the host model-routing surface exposes no credential ATL can store; set ATL_HOST_RELAY_KEY)' };
+    const keyEnv = relay.source === 'env' ? 'ATL_HOST_RELAY_KEY' : (env.ATL_HOST_RELAY_KEY ? 'ATL_HOST_RELAY_KEY' : '');
+    if (!keyEnv) return { hostProvider: 'unavailable (the host model-routing surface exposes no credential ATL can store; set ATL_HOST_RELAY_KEY)' };
+    args.push('--key-env', keyEnv);
     await callCommand(host, project, args, ctx, { title: 'ATL host provider registration' });
     return { hostProvider: 'registered' };
   } catch (error) {
@@ -277,7 +298,11 @@ export async function ensureHostProvider(ctx, host, { env = process.env } = {}) 
 }
 
 export function applyHostIntegrations(ctx, host) {
-  const report = { commands: [], actionCards: false, approval: typeof optionalService(ctx, 'approval')?.request === 'function', directoryPicker: typeof optionalService(ctx, 'directoryPicker')?.capability === 'function', jobs: typeof optionalService(ctx, 'jobs')?.start === 'function' && typeof optionalService(ctx, 'jobs')?.wait === 'function' };
+  const commands = optionalService(ctx, 'commands');
+  const approval = optionalService(ctx, 'approval');
+  const directoryPicker = optionalService(ctx, 'directoryPicker');
+  const jobs = optionalService(ctx, 'jobs');
+  const report = { commands: [], actionCards: false, approval: typeof approval?.request === 'function', directoryPicker: typeof directoryPicker?.capability === 'function' || typeof directoryPicker?.pick === 'function', jobs: typeof jobs?.start === 'function' && typeof jobs?.wait === 'function' };
   // The card kind is the host-native owner-approval surface. Detection alone
   // is not enough: register the kind so a card the model offers is actionable.
   const cards = optionalService(ctx, 'actionCards');
@@ -301,9 +326,9 @@ export function applyHostIntegrations(ctx, host) {
     }
   }
   // Slash commands: /atl (status), /atl-task (compose), /atl-approve (owner gate).
-  if (typeof ctx?.commands?.register === 'function') {
+  if (typeof commands?.register === 'function') {
     const register = (definition) => {
-      try { ctx.commands.register(definition); report.commands.push(definition.name); }
+      try { commands.register(definition); report.commands.push(definition.name); }
       catch (error) { report.commands.push(`${definition.name}:unavailable (${error.message})`); }
     };
     const command = work => async invocation => {
