@@ -3,6 +3,11 @@ const h = React.createElement;
 const PANEL = 'atl-control-plane';
 export const inject = ['slots', 'layout', 'sidebarRightTabs'];
 
+// dsh unmounts the keyed main slot on every tab switch and remounts it on return,
+// but this client module and its plugin fiber stay loaded. Keeping the open panel
+// at module scope (plus a durable copy for fresh page loads) is what makes the
+// workspace survive navigation; the idempotent open route heals a stale id.
+
 // A clean profile may not compose the optional action-cards bundle; read the
 // service through the reflector so the panel still loads without it.
 function optionalClientService(ctx, name) {
@@ -12,11 +17,6 @@ function optionalClientService(ctx, name) {
     return ctx[name];
   } catch { return undefined; }
 }
-
-// dsh unmounts the keyed main slot on every tab switch and remounts it on return,
-// but this client module and its plugin fiber stay loaded. Keeping the open panel
-// at module scope (plus a durable copy for fresh page loads) is what makes the
-// workspace survive navigation; the idempotent open route heals a stale id.
 let livePanel = null;
 
 function rememberPanel(value) {
