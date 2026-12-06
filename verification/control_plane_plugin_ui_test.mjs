@@ -77,7 +77,7 @@ try {
     await page.locator('#mobile [data-page="more"]').click();
     for (const label of ["Plan Studio", "Queues", "Knowledge", "Settings"]) await page.getByRole("button", { name: new RegExp(label, "i") }).first().waitFor();
     assert.equal(await page.getByRole("button", { name: /CLI console/i }).count(), 0, "plugin does not expose a duplicate CLI console");
-    assert.equal(await page.locator(".cliDock").evaluate(el => getComputedStyle(el).display), "none", "plugin hides the persistent CLI dock");
+    assert.equal(await page.locator(".cliDock").count(), 0, "plugin removes the persistent CLI dock");
     // Keyboard: plugin destinations answer to number keys.
     await page.keyboard.press("1");
     await page.locator('[data-task="T-101"]').waitFor();
@@ -103,12 +103,31 @@ try {
   // Narrow widths open a dedicated detail screen; Back restores the list,
   // focus and disclosure state; live resizing moves to the split layout.
   {
-    const { context, page } = await openPluginPage({ viewport: { width: 420, height: 760 } });
+    const { context, page } = await openPluginPage({ viewport: { width: 390, height: 760 } });
     await page.locator('[data-task="T-101"]').waitFor();
     // Bottom navigation is docked below 640px.
     const docked = await page.locator("#mobile").evaluate(el => getComputedStyle(el).position);
     assert.equal(docked, "fixed", "bottom navigation below 640px");
     for (const label of ["Tasks", "Attention", "Plan Studio", "Ask ATL", "More"]) assert.equal(await page.locator("#mobile .plugin-nav-label").getByText(label, { exact: true }).isVisible(), true, `${label} is visible in the navigation`);
+    // Issue #15: every item keeps its label and badges inside its own slot at
+    // 390px, including the two-pill Tasks badge.
+    const navFit = await page.evaluate(() => [...document.querySelectorAll("#mobile .btn")].map((button) => {
+      const rect = button.getBoundingClientRect();
+      const label = button.querySelector(".plugin-nav-label");
+      const badges = button.querySelector(".nav-badges")?.getBoundingClientRect();
+      return {
+        label: label?.textContent,
+        labelClipped: !!label && label.scrollWidth > label.clientWidth + 1,
+        buttonOverflow: button.scrollWidth > button.clientWidth + 1,
+        badgeOutside: !!badges && (badges.x < rect.x - 1 || badges.right > rect.right + 1),
+      };
+    }));
+    assert.equal(navFit.length, 5, "all five destinations render");
+    for (const item of navFit) {
+      assert.equal(item.labelClipped, false, `${item.label} is not clipped at 390px`);
+      assert.equal(item.buttonOverflow, false, `${item.label} keeps its content inside the nav item`);
+      assert.equal(item.badgeOutside, false, `${item.label} keeps its badges inside the nav item`);
+    }
     assert.equal(await page.locator('[data-action="tasks-select-visible"]:visible').count(), 1, "selection action is not duplicated");
     await page.locator('[data-task="T-101"] .task-main-copy').click();
     await page.locator(".task-detail-screen").waitFor();
@@ -169,11 +188,27 @@ try {
 
   // Persian RTL and a host light theme render the same plugin composition.
   {
-    const { context, page } = await openPluginPage({ locale: "fa-IR", theme: "light", viewport: { width: 420, height: 760 } });
+    const { context, page } = await openPluginPage({ locale: "fa-IR", theme: "light", viewport: { width: 390, height: 760 } });
     await page.locator('[data-task="T-101"]').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.dir), "rtl");
     assert.equal(await page.evaluate(() => document.body.classList.contains("atl-rtl")), true);
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains("light")), true);
+    const rtlFit = await page.evaluate(() => [...document.querySelectorAll("#mobile .btn")].map((button) => {
+      const rect = button.getBoundingClientRect();
+      const label = button.querySelector(".plugin-nav-label");
+      const badges = button.querySelector(".nav-badges")?.getBoundingClientRect();
+      return {
+        label: label?.textContent,
+        labelClipped: !!label && label.scrollWidth > label.clientWidth + 1,
+        buttonOverflow: button.scrollWidth > button.clientWidth + 1,
+        badgeOutside: !!badges && (badges.x < rect.x - 1 || badges.right > rect.right + 1),
+      };
+    }));
+    for (const item of rtlFit) {
+      assert.equal(item.labelClipped, false, `${item.label} is not clipped in RTL`);
+      assert.equal(item.buttonOverflow, false, `${item.label} keeps its content inside the RTL nav item`);
+      assert.equal(item.badgeOutside, false, `${item.label} keeps its badges inside the RTL nav item`);
+    }
     await page.locator('#mobile [data-page="attention"]').click();
     await page.locator("#content").getByText("وظایف مسدود").waitFor();
     await page.locator('[data-task="T-103"]').waitFor();
