@@ -3935,6 +3935,13 @@ textarea.input {
   .studio-workspace {
     flex-direction: column;
     min-height: 0;
+    margin-inline: -12px;
+    overflow: visible;
+  }
+  .studio-mobile-tabs {
+    margin-inline: -12px;
+    padding-inline: 12px;
+    background: var(--raised);
   }
   .studio-workspace[data-mobile-pane=conversation] .studio-plan {
     display: none;
@@ -3948,6 +3955,17 @@ textarea.input {
   .studio-pane {
     min-height: 0;
     width: 100%;
+    border-radius: 0;
+    border-inline: 0;
+  }
+  .studio-workspace .studio-pane {
+    border-radius: 0;
+  }
+  .studio-pane-head {
+    border-radius: 0;
+  }
+  .studio-workspace .studio-pane-head {
+    border-radius: 0;
   }
   .studio-conversation {
     width: 100%;
@@ -3956,9 +3974,11 @@ textarea.input {
     max-height: none;
     flex: none;
     min-height: 30vh;
+    padding-inline: 14px;
   }
   .studio-plan-body {
     max-height: none;
+    padding-inline: 14px;
   }
   .studio-settings-body {
     position: fixed;
@@ -3984,6 +4004,7 @@ textarea.input {
     position: sticky;
     bottom: 0;
     z-index: 5;
+    border-radius: 0;
   }
   .studio-question {
     padding: 14px;

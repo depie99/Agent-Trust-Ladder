@@ -84,6 +84,21 @@ try {
   assert.equal(await page.locator('.studio-conversation:visible').count(), 0, 'the Conversation pane hides on the mobile Plan tab');
   await page.locator('[data-action="studio-pane:conversation"]').click();
   assert.equal(await page.locator('.studio-plan:visible').count(), 0, 'switching back hides the Plan pane');
+  // Issue #8: below 960px the workspace runs edge to edge instead of floating
+  // inside the page inset, and the pane chrome drops its card radius/borders.
+  const edge = await page.evaluate(() => {
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    return {
+      workspaceMargin: style('.studio-workspace').marginInlineStart,
+      tabsPadding: style('.studio-mobile-tabs').paddingInlineStart,
+      paneRadius: style('.studio-pane').borderTopLeftRadius,
+      paneBorder: style('.studio-pane').borderInlineStartWidth,
+    };
+  });
+  assert.equal(edge.workspaceMargin, '-12px', `mobile workspace runs edge to edge: ${JSON.stringify(edge)}`);
+  assert.equal(edge.tabsPadding, '12px', `mobile tabs keep their content inset: ${JSON.stringify(edge)}`);
+  assert.equal(edge.paneRadius, '0px', `mobile panes drop the card radius: ${JSON.stringify(edge)}`);
+  assert.equal(edge.paneBorder, '0px', `mobile panes drop their side border: ${JSON.stringify(edge)}`);
   // Snapshot polling redraws both views every two seconds. Scrolling must
   // survive that redraw without jumping back to the top.
   for (const destination of ['studio', 'tasks']) {
@@ -97,7 +112,10 @@ try {
     await page.waitForTimeout(2600);
     assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - position) < 3, `${destination} keeps its position after polling`);
   }
-  for (const destination of ['overview', 'tasks', 'sources', 'queues', 'team', 'projects', 'settings']) {
+  // The sidebar is the only navigation in browser mode; start wide enough for
+  // it to be visible before the per-route width sweep.
+  await page.setViewportSize({ width: 1366, height: 900 });
+  for (const destination of ['overview', 'tasks', 'queues', 'approvals', 'team', 'projects', 'settings']) {
     await page.locator(`[data-page="${destination}"]:visible`).first().click();
     for (const width of [1366, 1024, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
