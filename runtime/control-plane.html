@@ -3935,12 +3935,12 @@ textarea.input {
   .studio-workspace {
     flex-direction: column;
     min-height: 0;
-    margin-inline: -12px;
+    margin-inline: calc(-1 * clamp(10px, 1vw, 16px));
     overflow: visible;
   }
   .studio-mobile-tabs {
-    margin-inline: -12px;
-    padding-inline: 12px;
+    margin-inline: calc(-1 * clamp(10px, 1vw, 16px));
+    padding-inline: clamp(10px, 1vw, 16px);
     background: var(--raised);
   }
   .studio-workspace[data-mobile-pane=conversation] .studio-plan {
