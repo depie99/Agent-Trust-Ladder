@@ -96,20 +96,90 @@ export async function createTask(ctx, host, title, signal) {
 export async function approveTask(ctx, host, taskId, note, signal) {
   if (!String(taskId || '').trim()) throw new Error('usage: /atl-approve <task-id> [--note text]');
   const project = await resolveProject(ctx);
-  // When the host owns an approval surface, the decision happens there —
-  // visible in the host UI instead of only in tool output (#61). Denial
-  // shapes are matched defensively; the ATL owner gate itself still runs.
-  if (typeof ctx?.approval?.request === 'function') {
-    const decision = await ctx.approval.request({ title: `ATL approve ${String(taskId).trim()}`, detail: String(note || 'Record owner approval for this task.').trim() });
-    const denied = decision === false || decision?.approved === false || decision?.decision === 'deny' || decision?.decision === 'denied';
-    if (denied) return 'Denied; approval was not recorded.';
-  }
   const args = ['approve', String(taskId).trim()];
   if (String(note || '').trim()) args.push('--note', String(note).trim());
-  // The owner approval gate surfaces as an action card when the host provides
-  // one, so the decision is visible in the host UI, not just tool output.
+  // A slash command runs outside a model turn, so it must not call
+  // ctx.approval.request(): DSH 0.2.3 requires an Agent and an open turn, and
+  // rejects an idle ask before appending either audit event. The host-native
+  // approval surface is the `atl-approve` action card instead; the command
+  // remains the direct ATL owner gate for terminal-style use.
   const result = await callCommand(host, project, args, ctx, { title: `ATL approve ${String(taskId).trim()}`, signal });
+  if (result?.status === 'failed') throw new Error(`ATL approval failed: ${(result.stderr || result.stdout || '').slice(0, 500) || 'owner gate refused'}`);
   return consoleResultText(result, { fallback: 'approved' });
+}
+
+// Owner approval as a host action card (#12, #14). DSH reads proposals from a
+// fenced `action-card` block in the assistant answer, so the kind below is the
+// host-side handler and the shipped skill teaches the model how to offer it.
+export const APPROVAL_CARD_ACTION = 'atl-approve';
+const CARD_TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const cardDetails = {
+  safeParse(value) {
+    const taskId = typeof value?.taskId === 'string' ? value.taskId.trim() : '';
+    if (!CARD_TASK_ID.test(taskId)) return { success: false };
+    const note = typeof value?.note === 'string' ? value.note.trim().slice(0, 500) : '';
+    return { success: true, data: { taskId, ...(note ? { note } : {}) } };
+  },
+};
+
+export const approvalCardSkill = {
+  name: 'atl-approval-card',
+  description: 'Offer the ATL owner-approval action card when the user asks to approve or deny an ATL task in this workspace. Use instead of running the approval command directly.',
+  source: 'bundled',
+  invocation: { modelInvocable: true, userInvocable: false },
+  content: [
+    '# ATL owner approval card',
+    '',
+    'When the user asks to approve or deny an ATL task, use the task id from their message',
+    'or from `/atl` first. Then end your final answer with exactly one action-card block:',
+    '',
+    '````markdown',
+    '```action-card',
+    '{"action":"atl-approve","title":"Approve T-001","brief":"Record owner approval for T-001 in this project.","details":{"taskId":"T-001"}}',
+    '```',
+    '````',
+    '',
+    'Replace `T-001` with the real id. Add an optional `"note"` inside `details` when the',
+    'user supplied a reason. Do not call the approval command yourself: the card\'s Approve',
+    'button records the host decision and then runs the ATL owner gate.',
+  ].join('\n'),
+};
+
+function recordApprovalCard(cards, agent, proposal, phase, taskId) {
+  const decision = { cardId: proposal.cardId, action: APPROVAL_CARD_ACTION, phase, data: { taskId } };
+  cards.record(agent, decision);
+  return decision;
+}
+
+function approvalCardKind(ctx, host, cards) {
+  return {
+    action: APPROVAL_CARD_ACTION,
+    details: cardDetails,
+    verbs: { approve: { writes: true }, deny: {} },
+    openPhases: ['failed'],
+    statusGuidance: 'An approved card means the ATL owner gate ran and recorded approval. '
+      + 'A denied card records that the user declined; no approval was recorded. '
+      + 'A failed card can be retried from the same card.',
+    statusFields: ['taskId'],
+    async act(agent, proposal, verb, payload) {
+      const taskId = String(proposal?.details?.taskId || '').trim();
+      if (!CARD_TASK_ID.test(taskId)) return { status: 'refused', reason: 'invalid-task' };
+      if (verb === 'deny') {
+        const decision = recordApprovalCard(cards, agent, proposal, 'denied', taskId);
+        return { status: 'settled', decision };
+      }
+      if (verb !== 'approve') return { status: 'refused', reason: 'unavailable' };
+      const note = String(payload?.note ?? proposal?.details?.note ?? '').trim().slice(0, 500);
+      try {
+        await approveTask(ctx, host, taskId, note, undefined);
+        const decision = recordApprovalCard(cards, agent, proposal, 'approved', taskId);
+        return { status: 'settled', decision };
+      } catch (error) {
+        recordApprovalCard(cards, agent, proposal, 'failed', taskId);
+        return { status: 'refused', reason: error?.message || 'approval-failed' };
+      }
+    },
+  };
 }
 
 // Adding a repository uses the host folder picker (OS chooser locally, or an
@@ -207,7 +277,29 @@ export async function ensureHostProvider(ctx, host, { env = process.env } = {}) 
 }
 
 export function applyHostIntegrations(ctx, host) {
-  const report = { commands: [], actionCards: typeof optionalService(ctx, 'actionCards')?.register === 'function', approval: typeof ctx?.approval?.request === 'function', directoryPicker: typeof ctx?.directoryPicker?.capability === 'function', jobs: typeof ctx?.jobs?.start === 'function' && typeof ctx?.jobs?.wait === 'function' };
+  const report = { commands: [], actionCards: false, approval: typeof optionalService(ctx, 'approval')?.request === 'function', directoryPicker: typeof optionalService(ctx, 'directoryPicker')?.capability === 'function', jobs: typeof optionalService(ctx, 'jobs')?.start === 'function' && typeof optionalService(ctx, 'jobs')?.wait === 'function' };
+  // The card kind is the host-native owner-approval surface. Detection alone
+  // is not enough: register the kind so a card the model offers is actionable.
+  const cards = optionalService(ctx, 'actionCards');
+  if (typeof cards?.register === 'function') {
+    try {
+      const kind = approvalCardKind(ctx, host, cards);
+      const dispose = cards.register(kind);
+      if (typeof ctx.effect === 'function') ctx.effect(() => dispose);
+      report.actionCards = true;
+    } catch (error) {
+      report.actionCards = `unavailable (${error.message})`;
+    }
+    // Teach the model how to offer the card. A missing skills service keeps the
+    // kind usable when a card is offered by another path.
+    const skills = optionalService(ctx, 'skills');
+    if (typeof skills?.register === 'function') {
+      try {
+        const disposeSkill = skills.register(approvalCardSkill);
+        if (typeof ctx.effect === 'function') ctx.effect(() => disposeSkill);
+      } catch { /* a clean profile may not accept a runtime skill; the card still works */ }
+    }
+  }
   // Slash commands: /atl (status), /atl-task (compose), /atl-approve (owner gate).
   if (typeof ctx?.commands?.register === 'function') {
     const register = (definition) => {
