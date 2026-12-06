@@ -252,8 +252,65 @@ function registerApprovalCard(ctx) {
   }
 }
 
+// "Send to ATL" on a finalized assistant message (#17). The slot supplies the
+// message identity; Chat's standard useChat hook supplies the answer text.
+async function captureMessage({ sessionId, messageId, kind, text }) {
+  const opened = await fetch(new URL('api/atl/open', document.baseURI), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: '' }) });
+  const openedBody = await opened.json();
+  if (!opened.ok) throw new Error(openedBody.error || `ATL connection failed (${opened.status})`);
+  const response = await fetch(new URL('api/atl/request', document.baseURI), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: openedBody.id, path: '/api/plan/conversation-capture', method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, messageId, kind, text }),
+    }),
+  });
+  const envelope = await response.json();
+  if (!response.ok) throw new Error(envelope.error || `ATL capture failed (${response.status})`);
+  const payload = JSON.parse(atob(envelope.body || 'e30='));
+  if (!payload.ok) throw new Error(payload.error || 'ATL capture was refused.');
+  return payload;
+}
+
+function SendToAtlAction({ sessionId, messageId, useChat }) {
+  const [kind, setKind] = useState('plan');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const text = typeof useChat === 'function' ? useChat(snapshot => {
+    const node = snapshot.nodes.values().find(candidate => candidate.kind === 'assistant' && candidate.messageId === messageId);
+    return node ? node.blocks.filter(block => block.kind === 'text').map(block => block.text).join('\n\n').trim() : '';
+  }) : '';
+  if (!text) return null;
+  const send = async () => {
+    setBusy(true); setError(''); setResult(null);
+    try { setResult(await captureMessage({ sessionId, messageId, kind, text })); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  };
+  const id = `atl-capture-${messageId}`;
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+    h('label', { htmlFor: id, style: { fontSize: 12, opacity: 0.75 } }, 'Send to ATL'),
+    h('select', { id, value: kind, onChange: event => setKind(event.target.value), disabled: busy, style: { padding: '2px 6px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit', fontSize: 12 } },
+      h('option', { value: 'plan' }, 'Standard spec'),
+      h('option', { value: 'task' }, 'Quick task'),
+      h('option', { value: 'investigate' }, 'Bug investigation'),
+      h('option', { value: 'verify' }, 'Verification')),
+    h('button', { type: 'button', onClick: send, disabled: busy, style: { border: '1px solid currentColor', borderRadius: 6, padding: '2px 8px', background: 'transparent', color: 'inherit', cursor: busy ? 'progress' : 'pointer', fontSize: 12 } }, busy ? 'Sending…' : 'Send'),
+    result ? h('span', { role: 'status', style: { fontSize: 12, opacity: 0.8 } }, result.existed ? `Draft ${result.draft.id} already exists` : `Created draft ${result.draft.id}`) : null,
+    error ? h('span', { role: 'alert', style: { fontSize: 12, color: '#c44' } }, error) : null);
+}
+
+function registerSendToAtl(ctx) {
+  ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
+    name: 'conversation.chat.assistant-actions', id: 'atl-capture', order: 30,
+  }, SendToAtlAction));
+}
+
 export function apply(ctx) {
   registerApprovalCard(ctx);
+  registerSendToAtl(ctx);
   // The marketplace-only "ATL" dock and header entry (atl-marketplace#16)
   // are not ported: atl-marketplace#12 / Agent-Trust-Ladder#116 replaced
   // Control Plane iframes inside DSH chrome with the host-native tasks tab

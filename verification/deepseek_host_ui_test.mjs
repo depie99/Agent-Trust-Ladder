@@ -60,6 +60,9 @@ try {
   assert.match(client, /atl-marketplace#16[\s\S]*not ported/, 'the source records that the marketplace dock was superseded');
   assert.doesNotMatch(client, /sidebarRight\.openTab|atl-work/, 'no Control Plane iframe dock is registered inside DSH chrome');
   assert.match(client, /@depie99\/atl-plugin\/tasks/, 'the host-native tasks tab remains the sidebar surface');
+  assert.match(client, /conversation\.chat\.assistant-actions/, 'the per-message action registers into the Chat action row');
+  assert.match(client, /api\/plan\/conversation-capture/, 'Send to ATL calls the capture route');
+  assert.match(client, /Send to ATL/, 'the action is labelled in the message row');
 
   // 2. Command handlers route through the shared bridge with the host registry
   //    as the project source — no second registry.
