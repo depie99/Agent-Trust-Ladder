@@ -111,13 +111,13 @@ try {
   assert.equal(bare.actionCards, false);
   assert.equal(bare.directoryPicker, false);
 
-  // 5. The host registry is the project source; an older recorded workspace
-  //    is only a fallback when the registry has no usable row.
+  // 5. The host registry is the project source; the plugin-mode default
+  //    workspace setting is the same authority the config page shows.
   assert.equal(await resolveProject({ workspaceRegistry: { active: async () => ({ path: project }) } }), path.resolve(project));
   assert.equal(await resolveProject({ workspaceRegistry: { list: async () => [{ path: project }] } }), path.resolve(project));
-  fs.writeFileSync(path.join(atlHome, 'workspace.json'), JSON.stringify({ project }));
-  assert.equal(await resolveProject({ workspaceRegistry: { list: async () => [] } }), path.resolve(project), 'the recorded workspace is a last-resort fallback');
-  fs.unlinkSync(path.join(atlHome, 'workspace.json'));
+  fs.writeFileSync(path.join(atlHome, 'dsh-plugin.json'), JSON.stringify({ defaultWorkspace: project }));
+  assert.equal(await resolveProject({ workspaceRegistry: { list: async () => [{ path: path.join(scratch, 'other') }] } }), path.resolve(project), 'the configured default workspace wins over the registry order');
+  fs.unlinkSync(path.join(atlHome, 'dsh-plugin.json'));
   await assert.rejects(() => resolveProject({}), /No ATL project is active/);
 
   // 6. withHostJob uses dsh-jobs when present and runs directly otherwise.

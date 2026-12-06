@@ -99,6 +99,29 @@ function AtlConfig(ctx) {
   const [binding, setBinding] = useState(null);
   const [chosen, setChosen] = useState('');
   const [bindingNote, setBindingNote] = useState('');
+  const [workspace, setWorkspace] = useState('');
+  const [workspaces, setWorkspaces] = useState([]);
+  const [workspaceNote, setWorkspaceNote] = useState('');
+  const [workspaceSaving, setWorkspaceSaving] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(new URL('api/atl/settings', document.baseURI), { signal: controller.signal })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error(`Settings unavailable (${response.status})`)))
+      .then(result => { setWorkspace(result.defaultWorkspace || ''); setWorkspaces(result.workspaces || []); })
+      .catch(error => { if (error.name !== 'AbortError') setWorkspaceNote(error.message); });
+    return () => controller.abort();
+  }, []);
+  const saveWorkspace = async () => {
+    setWorkspaceSaving(true); setWorkspaceNote('');
+    try {
+      const response = await fetch(new URL('api/atl/settings', document.baseURI), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ defaultWorkspace: workspace }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Could not save the default workspace (${response.status})`);
+      setWorkspaces(result.workspaces || workspaces);
+      setWorkspaceNote('Saved. The next ATL open uses this workspace.');
+    } catch (error) { setWorkspaceNote(error.message); }
+    finally { setWorkspaceSaving(false); }
+  };
   useEffect(() => {
     const controller = new AbortController();
     fetch(new URL('api/atl/integrations', document.baseURI), { signal: controller.signal })
@@ -143,6 +166,15 @@ function AtlConfig(ctx) {
     h('h2', null, 'ATL Control Plane'),
     h('p', null, 'Open the embedded workspace to manage your work.'),
     h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL) }, 'Open Control Plane'),
+    h('h3', null, 'Default workspace'),
+    h('p', null, 'Which workspace the ATL panel opens. Drawn from the host workspace registry.'),
+    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+      h('label', { htmlFor: 'atlDefaultWorkspace', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } }, 'Default workspace'),
+      h('select', { id: 'atlDefaultWorkspace', value: workspace, onChange: event => setWorkspace(event.target.value), style: { minWidth: 260, padding: 8 } },
+        h('option', { value: '' }, 'Host active workspace'),
+        ...workspaces.map(row => h('option', { key: row.path, value: row.path }, row.title))),
+      h('button', { type: 'button', onClick: saveWorkspace, disabled: workspaceSaving, style: { padding: '8px 14px' } }, workspaceSaving ? 'Saving…' : 'Save workspace')),
+    workspaceNote ? h('p', { role: 'status' }, workspaceNote) : null,
     h('h3', null, 'Provider binding'),
     h('p', null, 'Which provider ATL uses for planning and task runs in this project.'),
     h('div', null,

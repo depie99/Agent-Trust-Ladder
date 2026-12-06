@@ -1,10 +1,23 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { createPanelGateway } from '../runtime/lib/plugin-panel.mjs';
 import { frameBootstrap } from './deepseek-frame.mjs';
 import { createSnapshotPoller } from './snapshot-transport.mjs';
+import { readPluginSettings, writePluginSettings } from './plugin-settings.mjs';
 
 const projectRecords = new WeakMap();
+async function workspaceRows(ctx) {
+  const registry = ctx?.workspaceRegistry;
+  const rows = typeof registry?.list === 'function' ? await registry.list() : [];
+  return (Array.isArray(rows) ? rows : []).filter(row => typeof row?.path === 'string').map(row => ({
+    id: row.id || row.path,
+    title: row.title || row.name || row.path.split(/[\\/]/).filter(Boolean).at(-1) || row.path,
+    path: row.path,
+  }));
+}
 async function defaultProject(ctx) {
+  const settings = readPluginSettings();
+  if (settings.defaultWorkspace && fs.existsSync(settings.defaultWorkspace)) return settings.defaultWorkspace;
   const registry = ctx?.workspaceRegistry;
   const list = typeof registry?.list === 'function' ? await registry.list() : [];
   const recent = projectRecords.get(ctx);
@@ -65,10 +78,21 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
     pendingOpen = result.catch(() => {});
     return result;
   });
-  register('/api/atl/workspaces', ['GET'], async () => {
-    const registry = workspaceContext?.workspaceRegistry;
-    const rows = typeof registry?.list === 'function' ? await registry.list() : [];
-    return json({ workspaces: (Array.isArray(rows) ? rows : []).filter(row => typeof row?.path === 'string').map(row => ({ id: row.id || row.path, title: row.title || row.name || row.path.split(/[\\/]/).filter(Boolean).at(-1) || row.path, path: row.path })) });
+  register('/api/atl/workspaces', ['GET'], async () => json({ workspaces: await workspaceRows(workspaceContext) }));
+  // The default workspace is plugin-mode state (depie99/atl-marketplace#13):
+  // chosen from the host registry and read on the next open. It is stored
+  // beside the ATL home, never in the retired workspace record.
+  register('/api/atl/settings', ['GET', 'POST'], async request => {
+    if (request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const defaultWorkspace = typeof body?.defaultWorkspace === 'string' ? body.defaultWorkspace.trim() : '';
+      if (defaultWorkspace) {
+        const rows = await workspaceRows(workspaceContext);
+        if (!rows.some(row => row.path === defaultWorkspace)) throw new Error('Choose a workspace registered in the host.');
+      }
+      writePluginSettings({ defaultWorkspace });
+    }
+    return json({ ok: true, ...readPluginSettings(), workspaces: await workspaceRows(workspaceContext) });
   });
   register('/api/atl/integrations', ['GET'], async () => json(integrationReport));
   register('/api/atl/request', ['POST'], async request => {

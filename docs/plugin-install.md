@@ -94,6 +94,24 @@ Use the `universal` bundle. Run ATL Connect and select **Other harness**:
 
 The assistant prints the MCP command and a JSON snippet to merge. Snippets are merged by hand — the assistant never edits harness configuration files. Browser-only chats and HTTP-only clients cannot consume a local stdio server. ATL Connect also ships profiles for VS Code / Copilot, OpenCode v1 and v2, Zed, and Continue; a profile follows the documented schema, but tool discovery must be checked in the installed host version.
 
+## Plugin settings
+
+In DeepSeek Harness, open **Plugins → @depie99/atl-plugin**. The bundle's own
+configuration holds the plugin-mode settings:
+
+- **Default workspace** — chosen from the host workspace registry and used the
+  next time ATL opens. Choosing *Host active workspace* follows the host.
+- **Provider binding** — the registered provider plugin-mode runs use. The
+  picker lists installed built-in workers and registered API providers; a
+  planning-only HTTP provider is not offered for task runs.
+- **Host integrations** — what the plugin actually registered in this profile
+  (commands, jobs, picker, action cards, approval, host provider).
+
+Settings are stored beside the ATL home in `~/.atl/dsh-plugin.json` (mode
+inherited from the home directory; no secrets are stored there). ATL no longer
+writes the old `~/.atl/workspace.json` record: the host registry plus the
+default-workspace setting are the only project sources.
+
 ## Verify the installation
 
 Inside the harness, ask the agent to call `atl_info`. A working installation reports the release version and a skill list that includes `atl` and `atl-plugin`.
