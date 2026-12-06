@@ -7,6 +7,16 @@ export const inject = ['slots', 'layout', 'sidebarRightTabs'];
 // but this client module and its plugin fiber stay loaded. Keeping the open panel
 // at module scope (plus a durable copy for fresh page loads) is what makes the
 // workspace survive navigation; the idempotent open route heals a stale id.
+
+// A clean profile may not compose the optional action-cards bundle; read the
+// service through the reflector so the panel still loads without it.
+function optionalClientService(ctx, name) {
+  if (!ctx) return undefined;
+  try {
+    if (typeof ctx.reflect?.get === 'function') return ctx.reflect.get(name);
+    return ctx[name];
+  } catch { return undefined; }
+}
 let livePanel = null;
 
 function rememberPanel(value) {
@@ -122,7 +132,7 @@ function AtlConfig(ctx) {
     ['Commands', Array.isArray(report.commands) ? report.commands.join(', ') || 'Unavailable' : 'Unavailable'],
     ['Directory picker', report.directoryPicker ? 'Available' : 'Unavailable'],
     ['Jobs', report.jobs ? 'Available' : 'Unavailable'],
-    ['Action cards', report.actionCards ? 'Available' : 'Unavailable'],
+    ['Action cards', report.actionCards === true ? 'Available' : typeof report.actionCards === 'string' ? report.actionCards : 'Unavailable'],
     ['Approval service', report.approval ? 'Available' : 'Unavailable'],
     ...(typeof report.hostProvider === 'string' ? [['Host provider', report.hostProvider]] : []),
   ] : [];
@@ -198,7 +208,52 @@ function AtlTasksTab(ctx) {
     !state.loading && !state.error && !active.length ? h('p', null, 'No active tasks in this workspace.') : null);
 }
 
+function AtlApprovalCardBody({ proposal, decision, act, summary, fallback }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [message, setMessage] = useState('');
+  const details = proposal?.details;
+  if (!details || typeof details.taskId !== 'string') return fallback;
+  const phase = decision?.phase;
+  const closed = phase === 'approved' || phase === 'denied';
+  const run = async verb => {
+    setBusy(true); setMessage('');
+    try {
+      const result = await act(verb, verb === 'approve' && note.trim() ? { note: note.trim() } : undefined);
+      if (result?.status === 'refused') setMessage(result.reason || 'The host refused the action.');
+      else if (result?.status === 'settled') setMessage(`Recorded: ${result.decision?.phase || verb}`);
+      else if (result === undefined) setMessage('The result was lost; reopen the card to check its state.');
+    } catch (error) {
+      setMessage(error?.message || 'The action failed.');
+    } finally { setBusy(false); }
+  };
+  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '6px 12px', color: 'inherit', background: 'transparent', cursor: busy || closed ? 'not-allowed' : 'pointer', opacity: busy || closed ? 0.55 : 1 };
+  return h('div', { style: { display: 'grid', gap: 8 } },
+    summary,
+    h('p', { style: { margin: 0, opacity: 0.75 } }, `Task ${details.taskId}${details.note ? ` — ${details.note}` : ''}`),
+    phase ? h('p', { role: 'status', style: { margin: 0 } }, `Host decision: ${phase}`) : null,
+    h('label', { htmlFor: `atl-approve-note-${proposal.cardId}`, style: { display: 'grid', gap: 4 } },
+      h('span', { style: { fontSize: 12, opacity: 0.75 } }, 'Optional note'),
+      h('input', { id: `atl-approve-note-${proposal.cardId}`, value: note, onChange: event => setNote(event.target.value), disabled: busy || closed, maxLength: 500, style: { padding: 8, border: '1px solid currentColor', borderRadius: 8, background: 'transparent', color: 'inherit', font: 'inherit' } })),
+    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+      h('button', { type: 'button', onClick: () => run('approve'), disabled: busy || closed, style: buttonStyle }, phase === 'approved' ? 'Approved' : 'Approve'),
+      h('button', { type: 'button', onClick: () => run('deny'), disabled: busy || closed, style: buttonStyle }, phase === 'denied' ? 'Denied' : 'Deny')),
+    message ? h('p', { role: 'status', style: { margin: 0, opacity: 0.8 } }, message) : null);
+}
+
+function registerApprovalCard(ctx) {
+  const locale = optionalClientService(ctx, 'locale');
+  const cards = optionalClientService(ctx, 'actionCards');
+  if (typeof locale?.register === 'function') {
+    ctx.effect(() => locale.register('atlCards', { en: { approve: 'Approve', deny: 'Deny', note: 'Optional note' } }));
+  }
+  if (typeof cards?.register === 'function') {
+    ctx.effect(() => cards.register({ action: 'atl-approve', locale: 'atlCards', Body: AtlApprovalCardBody }));
+  }
+}
+
 export function apply(ctx) {
+  registerApprovalCard(ctx);
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL }, AtlPanel));
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 15, label: () => 'ATL' }, ({ size = 20 }) => h('span', { 'aria-hidden': true, style: { fontSize: size, fontWeight: 700 } }, '◇')));
   ctx.effect(() => ctx.sidebarRightTabs.register({ id: '@depie99/atl-plugin/tasks', kind: 'atl-tasks', title: () => 'ATL Tasks' }));
