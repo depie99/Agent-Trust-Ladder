@@ -87,6 +87,12 @@ try {
   assert.match(client, /aria-busy/, "the plan output marks itself busy while model generation is pending");
   assert.match(client, /data-rejected-plan-preview/, "a rejected model response renders in Card 03 as a review-only full-plan preview");
   assert.match(client, /if \(studioBusy\) return/, "a pending request cannot spend a second model-planning session");
+  // Plan Studio question disclosures (issue #8): only the overview card carries
+  // a stable id; a rendered row is always collapsed and never points at markup
+  // it cannot coexist with.
+  assert.match(client, /id="studio-overview-question-\$\{escapeHtml\(source\)\}/, "the overview question card emits a stable id");
+  assert.match(client, /class="q-row"[^>]*aria-expanded="false"/, "question rows report a static collapsed state");
+  assert.ok(!client.includes('aria-controls="studio-overview-question-'), "question rows never point at a card that replaces them");
   assert.match(client, /disabled aria-disabled/, "the visible generate control is semantically disabled while pending");
 
   const providers = await fetch(`${running.url}api/providers`).then((response) => response.json());
