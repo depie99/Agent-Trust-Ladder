@@ -313,7 +313,7 @@ Executable runtime, browser client, provider adapters, and role prompts.
 | [runtime/lib/redact.mjs](../runtime/lib/redact.mjs) | Redaction applied when records are written to disk, not only when they are |
 | [runtime/lib/render.mjs](../runtime/lib/render.mjs) | Renderers: manager brief (Mira), task views, and the wake-loop action list. |
 | [runtime/lib/research.mjs](../runtime/lib/research.mjs) | The research library: ATL's cumulative engineering-intelligence store. |
-| [runtime/lib/resource-policy.mjs](../runtime/lib/resource-policy.mjs) | resource policy: runtime implementation; inspect exports and matching verification. |
+| [runtime/lib/resource-policy.mjs](../runtime/lib/resource-policy.mjs) | config/model-routing.json is the documented per-slot model policy. It used to |
 | [runtime/lib/resources.mjs](../runtime/lib/resources.mjs) | Task resources are durable references, not prompt noise. Local files are |
 | [runtime/lib/roles.mjs](../runtime/lib/roles.mjs) | Role contracts for the ATL digital team. |
 | [runtime/lib/routines.mjs](../runtime/lib/routines.mjs) | Durable routine scheduler. It only creates internal ATL run records; |
@@ -722,6 +722,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/knowledge_ui_test.mjs](../verification/knowledge_ui_test.mjs) | Executable regression check for knowledge ui. |
 | [verification/learning_test.mjs](../verification/learning_test.mjs) | Executable regression check for learning. |
 | [verification/lease_test.mjs](../verification/lease_test.mjs) | Executable regression check for lease. |
+| [verification/model_routing_consumption_test.mjs](../verification/model_routing_consumption_test.mjs) | Executable regression check for model routing consumption. |
 | [verification/multi_queue_test.mjs](../verification/multi_queue_test.mjs) | Executable regression check for multi queue. |
 | [verification/my_tasks_fetch_test.mjs](../verification/my_tasks_fetch_test.mjs) | Executable regression check for my tasks fetch. |
 | [verification/my_tasks_kanban_view_test.mjs](../verification/my_tasks_kanban_view_test.mjs) | Executable regression check for my tasks kanban view. |

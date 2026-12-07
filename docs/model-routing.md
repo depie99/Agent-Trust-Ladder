@@ -18,6 +18,11 @@ The policy lives in [`config/model-routing.json`](../config/model-routing.json).
 python scripts/validate_model_routing.py
 ```
 
+Routing reads the configured slot model (`roles.<slot>.model`) when the project
+has no explicit provider or model pin and automatic model routing is off. An
+explicit task/provider route and resource-policy automatic model selection still
+take precedence. `configure-me` is treated as unconfigured, never as a model id.
+
 The default loop is:
 
 ```text
