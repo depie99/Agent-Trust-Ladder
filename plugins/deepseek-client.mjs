@@ -321,11 +321,22 @@ async function captureMessage({ sessionId, messageId, kind, text }) {
   const opened = await fetch(new URL('api/atl/open', document.baseURI), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: '' }) });
   const openedBody = await opened.json();
   if (!opened.ok) throw new Error(openedBody.error || `ATL connection failed (${opened.status})`);
+  // The ATL owner route requires the panel's CSRF token as well as its cookie.
+  // Read it from the served shell before posting, like the settings form does.
+  const shellResponse = await fetch(new URL('api/atl/request', document.baseURI), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: openedBody.id, path: '/', method: 'GET' }),
+  });
+  const shell = await shellResponse.json();
+  if (!shellResponse.ok) throw new Error(shell.error || `ATL panel unavailable (${shellResponse.status})`);
+  const html = shell.body ? atob(shell.body) : '';
+  const csrf = String(html).match(/name=["']atl-csrf["']\s+content=["']([^"']+)["']/)?.[1] || '';
+  if (!csrf) throw new Error('The ATL panel session has no CSRF token yet; reopen the panel.');
   const response = await fetch(new URL('api/atl/request', document.baseURI), {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       id: openedBody.id, path: '/api/plan/conversation-capture', method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-atl-csrf': csrf },
       body: JSON.stringify({ sessionId, messageId, kind, text }),
     }),
   });
@@ -342,8 +353,16 @@ function SendToAtlAction({ sessionId, messageId, useChat }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const text = typeof useChat === 'function' ? useChat(snapshot => {
-    const node = snapshot.nodes.values().find(candidate => candidate.kind === 'assistant' && candidate.messageId === messageId);
-    return node ? node.blocks.filter(block => block.kind === 'text').map(block => block.text).join('\n\n').trim() : '';
+    // DSH 0.2.3-alpha.4 renders settled replies as `assistant-step` nodes and
+    // keeps their blocks under data.blocks; alpha.3 used `assistant`/blocks.
+    for (const node of snapshot.nodes.values()) {
+      const id = node.messageId || node.data?.messageId || node.data?.finalNode?.messageId;
+      if (id !== messageId) continue;
+      const blocks = node.data?.blocks || node.blocks;
+      if (!Array.isArray(blocks)) continue;
+      return blocks.filter(block => block.kind === 'text').map(block => block.text).join('\n\n').trim();
+    }
+    return '';
   }) : '';
   if (!text) return null;
   const send = async () => {
@@ -365,17 +384,62 @@ function SendToAtlAction({ sessionId, messageId, useChat }) {
     error ? h('span', { role: 'alert', style: { fontSize: 12, color: '#c44' } }, error) : null);
 }
 
+// The message action row (conversation.chat.assistant-actions) is not rendered
+// for third-party entries on DSH 0.2.3-alpha.4, but the composer seat is: the
+// trust gate chip lives there. Offer the capture next to the composer and read
+// the last settled assistant reply through the session's useChat hook.
+function SendToAtlComposer({ sessionId, useChat }) {
+  const [kind, setKind] = useState('plan');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const last = typeof useChat === 'function' ? useChat((snapshot) => {
+    const replies = [...snapshot.nodes.values()].filter((node) => {
+      if (node.kind !== 'assistant' && node.kind !== 'assistant-step') return false;
+      const blocks = node.data?.blocks || node.blocks;
+      return (node.messageId || node.data?.messageId) && Array.isArray(blocks)
+        && blocks.some((block) => block.kind === 'text' && String(block.text || '').trim());
+    });
+    const node = replies.at(-1);
+    if (!node) return null;
+    const blocks = node.data?.blocks || node.blocks || [];
+    const text = blocks.filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n').trim();
+    return text ? { id: node.messageId || node.data?.messageId, text } : null;
+  }) : null;
+  const send = async () => {
+    if (!last || !sessionId) return;
+    setBusy(true); setNote('');
+    try {
+      const result = await captureMessage({ sessionId, messageId: last.id, kind, text: last.text });
+      setNote(result.existed ? `Draft ${result.draft.id} already exists` : `Created draft ${result.draft.id}`);
+    } catch (error) { setNote(error.message); }
+    finally { setBusy(false); }
+  };
+  const style = { border: '1px solid currentColor', borderRadius: 6, padding: '2px 8px', background: 'transparent', color: 'inherit', cursor: last && !busy ? 'pointer' : 'not-allowed', fontSize: 12, opacity: last ? 1 : 0.5 };
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+    h('select', { 'aria-label': 'ATL capture target', value: kind, onChange: (event) => setKind(event.target.value), disabled: busy || !last, style: { padding: '2px 6px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', fontSize: 12 } },
+      h('option', { value: 'plan' }, 'Spec'),
+      h('option', { value: 'task' }, 'Task'),
+      h('option', { value: 'investigate' }, 'Bug'),
+      h('option', { value: 'verify' }, 'Verify')),
+    h('button', { type: 'button', onClick: send, disabled: busy || !last, title: last ? 'Send the last answer to ATL' : 'No assistant reply yet', style }, busy ? 'Sending…' : 'Send to ATL'),
+    note ? h('span', { role: 'status', style: { fontSize: 11, opacity: 0.8 } }, note) : null);
+}
+
 function registerSendToAtl(ctx) {
   ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
-    name: 'conversation.chat.assistant-actions', id: 'atl-capture', order: 30,
+    name: 'conversation.chat.assistant-actions', id: '@depie99/atl-plugin/capture', order: 30,
   }, SendToAtlAction));
 }
 
-async function readSettings() {
+// Slots and sidebar tab types are consumed during the host's initial render:
+// a registration that waits for a fetch arrives too late and silently does
+// nothing. Read the small local document synchronously at module load instead.
+function readSettings() {
   try {
-    const response = await fetch(new URL('api/atl/settings', document.baseURI));
-    if (!response.ok) return null;
-    return await response.json();
+    const request = new XMLHttpRequest();
+    request.open('GET', new URL('api/atl/settings', document.baseURI).href, false);
+    request.send();
+    return request.status === 200 ? JSON.parse(request.responseText) : null;
   } catch { return null; }
 }
 
@@ -403,5 +467,6 @@ export function apply(ctx) {
   // a host without the right sidebar keeps the plugin working without them.
   try { applyTrustClient(ctx); }
   catch (error) { console.error('[ATL] trust client unavailable', error.message); }
-  void readSettings().then(settings => { if (settings) registerSurfaces(ctx, settings.surfaces || {}); });
+  const settings = readSettings();
+  registerSurfaces(ctx, settings?.surfaces || {});
 }

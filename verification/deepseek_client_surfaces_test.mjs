@@ -39,17 +39,24 @@ function fakeCtx() {
   return { ctx, injected, rightTabs: () => rightTabs };
 }
 
-async function mount(settingsFetch) {
-  globalThis.fetch = settingsFetch;
+async function mount(settingsProvider) {
+  const result = await settingsProvider();
+  globalThis.XMLHttpRequest = class {
+    open() {}
+    send() {
+      if (!result.ok) throw new Error("offline");
+      this.status = 200;
+      this.responseText = JSON.stringify(result.body);
+    }
+  };
   const harness = fakeCtx();
   const module = await load();
   module.apply(harness.ctx);
-  await new Promise(resolve => setTimeout(resolve, 10));
   return harness;
 }
 
-const respond = body => async () => ({ ok: true, json: async () => body });
-const offline = async () => { throw new Error("offline"); };
+const respond = body => async () => ({ ok: true, body });
+const offline = async () => ({ ok: false });
 
 try {
   const off = await mount(respond({ surfaces: { controlPlane: false, tasksTab: false, sendToAtl: false, approvalCard: false } }));
