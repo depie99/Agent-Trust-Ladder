@@ -393,7 +393,12 @@ export async function driveTaskUntilGate(root, taskId, budget, {
       return { status: task.status, reason: "Provider unsetEnv removes a required ATL handoff channel variable; correct the provider configuration before starting a worker.", failed: true, blockedLaunch: true, blocker: "worker-channel-config" };
     }
 
-    // Provider preflight: discovery failure must never spawn anything.
+    // Provider preflight: discovery failure must never spawn anything. A
+    // planning-only HTTP provider would otherwise fail with an install hint
+    // for a CLI that does not exist.
+    if (pick.userProvider?.worker === "openai-http") {
+      return { status: task.status, reason: `Provider "${pick.userProvider.id}" is an HTTP planning provider and cannot run tasks. Choose a claude or codex provider for execution.`, failed: true, blockedLaunch: true, blocker: "planning-only-provider" };
+    }
     const disc = discoverProvider(useWorker, { command: useProvider.command });
     if (!disc.available) {
       return { status: task.status, reason: disc.error, failed: true, blockedLaunch: true };
