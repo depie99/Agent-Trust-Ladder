@@ -221,7 +221,7 @@ function AtlConfig(ctx) {
 }
 
 function AtlTasksTab(ctx) {
-  const nativePanel = ctx.panel;
+  const nativePanel = optionalClientService(ctx, 'panel');
   const [state, setState] = useState({ loading: true, error: '', tasks: [] });
   useEffect(() => {
     let stopped = false, timer = null, failures = 0, panelId = nativePanel?.id || null, refreshing = false;
@@ -347,10 +347,16 @@ async function captureMessage({ sessionId, messageId, kind, text }) {
   return payload;
 }
 
+const CAPTURE_KINDS = [['plan', 'Standard spec'], ['task', 'Quick task'], ['investigate', 'Bug investigation'], ['verify', 'Verification']];
+const captureIcon = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+  h('path', { d: 'M6 2.5h4.2L13 5.3v6.2a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z' }),
+  h('path', { d: 'M10.2 2.5v2.8H13' }),
+  h('path', { d: 'M7 8.4 10.6 4.8M8.2 4.8h2.6v2.6' }));
+
 function SendToAtlAction({ sessionId, messageId, useChat }) {
-  const [kind, setKind] = useState('plan');
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
+  const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const text = typeof useChat === 'function' ? useChat(snapshot => {
     // DSH 0.2.3-alpha.4 renders settled replies as `assistant-step` nodes and
@@ -365,64 +371,31 @@ function SendToAtlAction({ sessionId, messageId, useChat }) {
     return '';
   }) : '';
   if (!text) return null;
-  const send = async () => {
-    setBusy(true); setError(''); setResult(null);
-    try { setResult(await captureMessage({ sessionId, messageId, kind, text })); }
-    catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
-  };
-  const id = `atl-capture-${messageId}`;
-  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-    h('label', { htmlFor: id, style: { fontSize: 12, opacity: 0.75 } }, 'Send to ATL'),
-    h('select', { id, value: kind, onChange: event => setKind(event.target.value), disabled: busy, style: { padding: '2px 6px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit', fontSize: 12 } },
-      h('option', { value: 'plan' }, 'Standard spec'),
-      h('option', { value: 'task' }, 'Quick task'),
-      h('option', { value: 'investigate' }, 'Bug investigation'),
-      h('option', { value: 'verify' }, 'Verification')),
-    h('button', { type: 'button', onClick: send, disabled: busy, style: { border: '1px solid currentColor', borderRadius: 6, padding: '2px 8px', background: 'transparent', color: 'inherit', cursor: busy ? 'progress' : 'pointer', fontSize: 12 } }, busy ? 'Sending…' : 'Send'),
-    result ? h('span', { role: 'status', style: { fontSize: 12, opacity: 0.8 } }, result.existed ? `Draft ${result.draft.id} already exists` : `Created draft ${result.draft.id}`) : null,
-    error ? h('span', { role: 'alert', style: { fontSize: 12, color: '#c44' } }, error) : null);
-}
-
-// The message action row (conversation.chat.assistant-actions) is not rendered
-// for third-party entries on DSH 0.2.3-alpha.4, but the composer seat is: the
-// trust gate chip lives there. Offer the capture next to the composer and read
-// the last settled assistant reply through the session's useChat hook.
-function SendToAtlComposer({ sessionId, useChat }) {
-  const [kind, setKind] = useState('plan');
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  const last = typeof useChat === 'function' ? useChat((snapshot) => {
-    const replies = [...snapshot.nodes.values()].filter((node) => {
-      if (node.kind !== 'assistant' && node.kind !== 'assistant-step') return false;
-      const blocks = node.data?.blocks || node.blocks;
-      return (node.messageId || node.data?.messageId) && Array.isArray(blocks)
-        && blocks.some((block) => block.kind === 'text' && String(block.text || '').trim());
-    });
-    const node = replies.at(-1);
-    if (!node) return null;
-    const blocks = node.data?.blocks || node.blocks || [];
-    const text = blocks.filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n').trim();
-    return text ? { id: node.messageId || node.data?.messageId, text } : null;
-  }) : null;
-  const send = async () => {
-    if (!last || !sessionId) return;
-    setBusy(true); setNote('');
+  const send = async (kind) => {
+    setOpen(false); setBusy(true); setError(''); setNote('');
     try {
-      const result = await captureMessage({ sessionId, messageId: last.id, kind, text: last.text });
-      setNote(result.existed ? `Draft ${result.draft.id} already exists` : `Created draft ${result.draft.id}`);
-    } catch (error) { setNote(error.message); }
+      const result = await captureMessage({ sessionId, messageId, kind, text });
+      setNote(result.existed ? 'Already saved' : 'Saved');
+    } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
-  const style = { border: '1px solid currentColor', borderRadius: 6, padding: '2px 8px', background: 'transparent', color: 'inherit', cursor: last && !busy ? 'pointer' : 'not-allowed', fontSize: 12, opacity: last ? 1 : 0.5 };
-  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-    h('select', { 'aria-label': 'ATL capture target', value: kind, onChange: (event) => setKind(event.target.value), disabled: busy || !last, style: { padding: '2px 6px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', fontSize: 12 } },
-      h('option', { value: 'plan' }, 'Spec'),
-      h('option', { value: 'task' }, 'Task'),
-      h('option', { value: 'investigate' }, 'Bug'),
-      h('option', { value: 'verify' }, 'Verify')),
-    h('button', { type: 'button', onClick: send, disabled: busy || !last, title: last ? 'Send the last answer to ATL' : 'No assistant reply yet', style }, busy ? 'Sending…' : 'Send to ATL'),
-    note ? h('span', { role: 'status', style: { fontSize: 11, opacity: 0.8 } }, note) : null);
+  const iconButton = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.4 : 0.72 };
+  return h('span', { style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 } },
+    h('button', {
+      type: 'button', 'aria-label': 'Send to ATL', 'aria-haspopup': 'menu', 'aria-expanded': open,
+      title: 'Send this answer to ATL', disabled: busy, onClick: () => setOpen(value => !value),
+      onKeyDown: event => { if (event.key === 'Escape') setOpen(false); },
+      style: iconButton,
+    }, busy ? h('span', { style: { fontSize: 11 } }, '…') : captureIcon),
+    open ? h('div', {
+      role: 'menu', 'aria-label': 'Send to ATL target',
+      style: { position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, minWidth: 168, padding: 4, border: '1px solid color-mix(in srgb, currentColor 22%, transparent)', borderRadius: 8, background: 'Canvas', color: 'CanvasText', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)', zIndex: 30 },
+    }, ...CAPTURE_KINDS.map(([value, label]) => h('button', {
+      key: value, role: 'menuitem', type: 'button', onClick: () => send(value),
+      style: { display: 'block', width: '100%', textAlign: 'start', padding: '6px 10px', border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit', fontSize: 12, cursor: 'pointer' },
+    }, label))) : null,
+    note ? h('span', { role: 'status', style: { fontSize: 11, opacity: 0.7 } }, note) : null,
+    error ? h('span', { role: 'alert', title: error, style: { fontSize: 11, color: '#c44', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, 'Failed') : null);
 }
 
 function registerSendToAtl(ctx) {
@@ -443,6 +416,20 @@ function readSettings() {
   } catch { return null; }
 }
 
+// A right-pane tab only becomes visible once something opens it. The composer
+// seat renders third-party entries on this host (the trust gate chip lives
+// there), so the enabled Task tab gets an opener beside it.
+function registerTasksOpener(ctx) {
+  const sidebar = optionalClientService(ctx, 'sidebarRight');
+  if (!sidebar || typeof sidebar.openTab !== 'function') return;
+  const style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', opacity: 0.72 };
+  const icon = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+    h('path', { d: 'M3 4h10M3 8h10M3 12h6' }));
+  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+    name: 'conversation.input.left', id: '@depie99/atl-plugin/tasks-opener', order: 30,
+  }, () => h('button', { type: 'button', 'aria-label': 'Open ATL Tasks', title: 'Open the ATL Tasks tab', onClick: () => sidebar.openTab('atl-tasks'), style }, icon)));
+}
+
 // Register only the surfaces the owner enabled. A failed or missing settings
 // read keeps ATL silent: the plugin still loads its tools and commands, and
 // the settings form is always available to turn a surface on.
@@ -454,6 +441,7 @@ function registerSurfaces(ctx, surfaces = {}) {
   if (surfaces.tasksTab === true) {
     ctx.effect(() => ctx.sidebarRightTabs.register({ id: '@depie99/atl-plugin/tasks', kind: 'atl-tasks', title: () => 'ATL Tasks' }));
     ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: '@depie99/atl-plugin/tasks' }, () => AtlTasksTab(ctx)));
+    registerTasksOpener(ctx);
   }
   if (surfaces.sendToAtl === true) registerSendToAtl(ctx);
   if (surfaces.approvalCard === true) registerApprovalCard(ctx);
