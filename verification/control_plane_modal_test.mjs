@@ -107,7 +107,12 @@ try {
     });
     await workspace.locator('[data-action="blocker-fix:T-022:0"]').first().click();
     assert.match(await dialog.locator(".dialogbody").textContent(), /codex\/gpt-5\.6-terra/);
+    // Wait for the confirm request itself: Playwright's click resolves before
+    // the routed fetch reaches the handler, so reading the captured body
+    // immediately races the network on slower runners.
+    const fixRequest = page.waitForRequest("**/api/task-recovery/fix");
     await dialog.locator('[data-action="blocker-fix-confirm:T-022:0"]').click();
+    confirmedFix = (await fixRequest).postDataJSON();
     assert.equal(confirmedFix?.confirm, true);
     assert.equal(confirmedFix?.fix?.model, "gpt-5.6-terra");
     await dialog.getByText(/Provider route set to codex\/gpt-5\.6-terra/).waitFor();
