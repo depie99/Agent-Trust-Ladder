@@ -295,6 +295,27 @@ test("GET /api/atl/trust/snapshot returns the projection with no-store JSON", as
   }
 });
 
+test("a fresh project gets an honest empty ledger from the snapshot route", async function () {
+  const root = mkRoot();
+  try {
+    const ctx = fakeCtx();
+    apply(ctx, { root: root });
+    const statePath = path.join(root, ".trust", "manager", "dsh", "state.json");
+    assert.equal(fs.existsSync(statePath), false, "a fresh project has no DSH ledger");
+    const route = routeFor(ctx, "/api/atl/trust/snapshot");
+    const response = await route.fetch(getRequest("http://127.0.0.1:3080/api/atl/trust/snapshot?session=s9"));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.healthy, true, "the created empty store is healthy enough to render L0");
+    assert.equal(body.rung.level, 0);
+    assert.match(body.rung.boundBy, /^assessed L0/);
+    assert.equal(body.verdict.itemId, null, "bootstrap invents no assessment");
+    assert.equal(fs.existsSync(statePath), true, "the ledger file is created");
+  } finally {
+    cleanup(root);
+  }
+});
+
 test("POST /api/atl/trust/action: recheck, select-item, toggle, approve/reject, unknown -> 400", async function () {
   const root = mkRoot();
   try {

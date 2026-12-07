@@ -35,6 +35,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { exec } from "node:child_process";
 
+// A fresh project has no DSH trust ledger. Without one every surface hides and
+// /trust has nothing to show, so the owner can never reach the feature. Create
+// the empty store on demand: no evidence and no assessment, just an honest L0
+// that the UI can render.
+async function ensureSessionLedger(rootPath, config) {
+  try {
+    const ledger = openSessionLedger({ root: rootPath, config: config });
+    const read = ledger.read();
+    if (read.corrupt || fs.existsSync(ledger.paths.state)) return false;
+    await ledger.update(state => state);
+    return true;
+  } catch {
+    /* the caller's fail-quiet path stays in charge */
+    return false;
+  }
+}
+
 export const name = "atl-trust";
 export const inject = ["tools", "commands", "jobs", "connection"];
 
@@ -300,6 +317,7 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots) {
     const sessionId = url.searchParams.get("session") || null;
     const preview = url.searchParams.get("preview") || "";
     const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
+    await ensureSessionLedger(previewRoot || root(), config);
     const computed = await computeSnapshot({ root: previewRoot || root(), sessionId: sessionId, config: config });
     const snapshot = previewRoots ? Object.assign({}, computed, {
       preview: { options: Object.keys(previewRoots), current: preview || Object.keys(previewRoots)[0] },
@@ -418,6 +436,7 @@ function registerCommands(ctx, config, root, logOnce) {
       const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
       const sessionId = sessionIdOf(invocation);
       try {
+        await ensureSessionLedger(root(), config);
         if (/^receipt/i.test(raw)) {
           const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
           const itemId = raw.replace(/^receipt/i, "").trim() || snapshot.verdict.itemId;

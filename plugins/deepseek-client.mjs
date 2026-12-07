@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 const h = React.createElement;
 const PANEL = 'atl-control-plane';
+// Every optional surface is off until the owner enables it on the host's
+// Plugins screen. The settings form is the only ATL UI that ships enabled.
+const SURFACE_LABELS = [
+  ['controlPlane', 'Control Plane panel', 'Sidebar entry and the embedded Control Plane.'],
+  ['tasksTab', 'Task tab', 'ATL Tasks tab in the right sidebar.'],
+  ['sendToAtl', 'Send to ATL', 'Per-message action that captures a draft.'],
+  ['approvalCard', 'Approval card', 'Owner-approval action card inside chat.'],
+];
 export const inject = ['slots', 'layout', 'sidebarRightTabs'];
 
 // dsh unmounts the keyed main slot on every tab switch and remounts it on return,
@@ -103,14 +111,28 @@ function AtlConfig(ctx) {
   const [workspaces, setWorkspaces] = useState([]);
   const [workspaceNote, setWorkspaceNote] = useState('');
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
+  const [surfaces, setSurfaces] = useState({});
+  const [surfacesNote, setSurfacesNote] = useState('');
+  const [surfacesSaving, setSurfacesSaving] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch(new URL('api/atl/settings', document.baseURI), { signal: controller.signal })
       .then(response => response.ok ? response.json() : Promise.reject(new Error(`Settings unavailable (${response.status})`)))
-      .then(result => { setWorkspace(result.defaultWorkspace || ''); setWorkspaces(result.workspaces || []); })
+      .then(result => { setWorkspace(result.defaultWorkspace || ''); setWorkspaces(result.workspaces || []); setSurfaces(result.surfaces || {}); })
       .catch(error => { if (error.name !== 'AbortError') setWorkspaceNote(error.message); });
     return () => controller.abort();
   }, []);
+  const saveSurfaces = async () => {
+    setSurfacesSaving(true); setSurfacesNote('');
+    try {
+      const response = await fetch(new URL('api/atl/settings', document.baseURI), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surfaces }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Could not save the surfaces (${response.status})`);
+      setSurfaces(result.surfaces || surfaces);
+      setSurfacesNote('Saved. Reload DSH to apply.');
+    } catch (error) { setSurfacesNote(error.message); }
+    finally { setSurfacesSaving(false); }
+  };
   const saveWorkspace = async () => {
     setWorkspaceSaving(true); setWorkspaceNote('');
     try {
@@ -163,9 +185,17 @@ function AtlConfig(ctx) {
     ? [...(binding.builtin || []).filter(worker => worker.installed).map(worker => ({ id: worker.id, label: `${worker.label} (built-in)` })), ...(binding.providers || []).map(provider => ({ id: provider.id, label: `${provider.label || provider.id}${provider.ready === false ? ' (not ready)' : ''}` }))]
     : [];
   return h('section', { style: { padding: 20, color: 'inherit' } },
-    h('h2', null, 'ATL Control Plane'),
-    h('p', null, 'Open the embedded workspace to manage your work.'),
-    h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL) }, 'Open Control Plane'),
+    h('h2', null, 'ATL plugin'),
+    h('p', null, 'Choose which ATL surfaces appear in this host. Everything is off until you enable it; the plugin tools and slash commands stay available.'),
+    h('fieldset', { style: { border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', borderRadius: 8, padding: 12, margin: '0 0 16px' } },
+      h('legend', null, 'Surfaces'),
+      ...SURFACE_LABELS.map(([key, label, detail]) => h('label', { key, style: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '4px 0' } },
+        h('input', { type: 'checkbox', checked: surfaces[key] === true, onChange: event => setSurfaces(old => ({ ...old, [key]: event.target.checked })) }),
+        h('span', null, h('strong', null, label), h('span', { style: { display: 'block', fontSize: 12, opacity: 0.75 } }, detail)))),
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 } },
+        h('button', { type: 'button', onClick: saveSurfaces, disabled: surfacesSaving, style: { padding: '8px 14px' } }, surfacesSaving ? 'Saving…' : 'Save surfaces'),
+        surfacesNote ? h('p', { role: 'status' }, surfacesNote) : null)),
+    surfaces.controlPlane === true ? h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL) }, 'Open Control Plane') : null,
     h('h3', null, 'Default workspace'),
     h('p', null, 'Which workspace the ATL panel opens. Drawn from the host workspace registry.'),
     h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -340,16 +370,33 @@ function registerSendToAtl(ctx) {
   }, SendToAtlAction));
 }
 
+async function readSettings() {
+  try {
+    const response = await fetch(new URL('api/atl/settings', document.baseURI));
+    if (!response.ok) return null;
+    return await response.json();
+  } catch { return null; }
+}
+
+// Register only the surfaces the owner enabled. A failed or missing settings
+// read keeps ATL silent: the plugin still loads its tools and commands, and
+// the settings form is always available to turn a surface on.
+function registerSurfaces(ctx, surfaces = {}) {
+  if (surfaces.controlPlane === true) {
+    ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL }, AtlPanel));
+    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 15, label: () => 'ATL' }, ({ size = 20 }) => h('span', { 'aria-hidden': true, style: { fontSize: size, fontWeight: 700 } }, '◇')));
+  }
+  if (surfaces.tasksTab === true) {
+    ctx.effect(() => ctx.sidebarRightTabs.register({ id: '@depie99/atl-plugin/tasks', kind: 'atl-tasks', title: () => 'ATL Tasks' }));
+    ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: '@depie99/atl-plugin/tasks' }, () => AtlTasksTab(ctx)));
+  }
+  if (surfaces.sendToAtl === true) registerSendToAtl(ctx);
+  if (surfaces.approvalCard === true) registerApprovalCard(ctx);
+}
+
 export function apply(ctx) {
-  registerApprovalCard(ctx);
-  registerSendToAtl(ctx);
-  // The marketplace-only "ATL" dock and header entry (atl-marketplace#16)
-  // are not ported: atl-marketplace#12 / Agent-Trust-Ladder#116 replaced
-  // Control Plane iframes inside DSH chrome with the host-native tasks tab
-  // below. Deep views stay in standalone ATL.
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL }, AtlPanel));
-  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 15, label: () => 'ATL' }, ({ size = 20 }) => h('span', { 'aria-hidden': true, style: { fontSize: size, fontWeight: 700 } }, '◇')));
-  ctx.effect(() => ctx.sidebarRightTabs.register({ id: '@depie99/atl-plugin/tasks', kind: 'atl-tasks', title: () => 'ATL Tasks' }));
-  ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: '@depie99/atl-plugin/tasks' }, () => AtlTasksTab(ctx)));
+  // The settings form is the one ATL surface that is always registered, so the
+  // owner can turn the others on without editing files.
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@depie99/atl-plugin' }, () => AtlConfig(ctx)));
+  void readSettings().then(settings => { if (settings) registerSurfaces(ctx, settings.surfaces || {}); });
 }

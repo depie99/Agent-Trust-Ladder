@@ -328,8 +328,11 @@ export function applyHostIntegrations(ctx, host) {
   const report = { commands: [], actionCards: false, approval: typeof approval?.request === 'function', directoryPicker: typeof directoryPicker?.capability === 'function' || typeof directoryPicker?.pick === 'function', jobs: typeof jobs?.start === 'function' && typeof jobs?.wait === 'function' };
   // The card kind is the host-native owner-approval surface. Detection alone
   // is not enough: register the kind so a card the model offers is actionable.
+  // It is opt-in (plugin settings, off by default) because it is host UI.
   const cards = optionalService(ctx, 'actionCards');
-  if (typeof cards?.register === 'function') {
+  if (readPluginSettings().surfaces.approvalCard !== true) {
+    report.actionCards = 'disabled (enable in the ATL plugin settings)';
+  } else if (typeof cards?.register === 'function') {
     try {
       const kind = approvalCardKind(ctx, host, cards);
       const dispose = cards.register(kind);

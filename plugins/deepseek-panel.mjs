@@ -86,12 +86,13 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
   register('/api/atl/settings', ['GET', 'POST'], async request => {
     if (request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
-      const defaultWorkspace = typeof body?.defaultWorkspace === 'string' ? body.defaultWorkspace.trim() : '';
+      const defaultWorkspace = typeof body?.defaultWorkspace === 'string' ? body.defaultWorkspace.trim() : undefined;
       if (defaultWorkspace) {
         const rows = await workspaceRows(workspaceContext);
         if (!rows.some(row => row.path === defaultWorkspace)) throw new Error('Choose a workspace registered in the host.');
       }
-      writePluginSettings({ defaultWorkspace });
+      const surfaces = body?.surfaces && typeof body.surfaces === 'object' ? body.surfaces : undefined;
+      writePluginSettings({ ...(defaultWorkspace === undefined ? {} : { defaultWorkspace }), ...(surfaces === undefined ? {} : { surfaces }) });
     }
     return json({ ok: true, ...readPluginSettings(), workspaces: await workspaceRows(workspaceContext) });
   });

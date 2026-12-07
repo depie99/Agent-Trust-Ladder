@@ -4,7 +4,16 @@
 // `atl-approve` action card: register the kind, teach the model how to offer
 // it, record approve/deny, and run the ATL owner gate only on approve.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { applyHostIntegrations, approveTask, approvalCardSkill, APPROVAL_CARD_ACTION } from "../plugins/deepseek-host.mjs";
+import { writePluginSettings } from "../plugins/plugin-settings.mjs";
+
+// The approval card is an opt-in surface; keep the test off the real ATL home.
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "atl-host-approvals-"));
+process.env.ATL_HOME = path.join(scratch, "home");
+writePluginSettings({ surfaces: { approvalCard: true } });
 
 const project = "/tmp/proj-a";
 const registry = { workspaceRegistry: { list: async () => [{ path: project }] } };

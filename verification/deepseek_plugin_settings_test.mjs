@@ -55,10 +55,11 @@ const post = (urlPath, body = {}) => route("POST", urlPath)(new Request(`http://
 try {
   registerDeepSeekPanel(ctx, host, ctx, integrationReport);
 
-  // 1. The config page sees the host registry.
+  // 1. The config page sees the host registry, and every optional surface is off.
   const initial = await (await get("/api/atl/settings")).json();
   assert.deepEqual(initial.workspaces.map(row => row.path).sort(), [projectA, projectB].sort());
   assert.equal(initial.defaultWorkspace, "");
+  assert.deepEqual(initial.surfaces, { controlPlane: false, tasksTab: false, sendToAtl: false, approvalCard: false }, "no ATL surface is on by default");
 
   // 2. Only a registered workspace can be saved.
   const bad = await post("/api/atl/settings", { defaultWorkspace: path.join(scratch, "nope") });
@@ -70,6 +71,17 @@ try {
   const stored = JSON.parse(fs.readFileSync(path.join(process.env.ATL_HOME, "dsh-plugin.json"), "utf8"));
   assert.equal(stored.defaultWorkspace, projectB);
   assert.equal(fs.existsSync(path.join(process.env.ATL_HOME, "workspace.json")), false, "the retired workspace record must not be written");
+
+  // 3b. Surfaces are opt-in, sanitized, and a workspace save does not wipe them.
+  const enabled = await post("/api/atl/settings", { surfaces: { controlPlane: true, bogus: true } });
+  assert.equal(enabled.status, 200);
+  const enabledSurfaces = (await (await get("/api/atl/settings")).json()).surfaces;
+  assert.deepEqual(enabledSurfaces, { controlPlane: true, tasksTab: false, sendToAtl: false, approvalCard: false }, "only known surfaces persist and only explicit true enables one");
+  const afterWorkspaceSave = await post("/api/atl/settings", { defaultWorkspace: projectB });
+  assert.equal(afterWorkspaceSave.status, 200);
+  const surfacesKept = (await (await get("/api/atl/settings")).json()).surfaces;
+  assert.equal(surfacesKept.controlPlane, true, "saving the workspace keeps the surface choices");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.ATL_HOME, "dsh-plugin.json"), "utf8")).surfaces.controlPlane, true, "surfaces are stored beside the ATL home");
 
   // 4. The next open uses it even though the registry lists another first.
   const openedResponse = await (await post("/api/atl/open", {})).json();

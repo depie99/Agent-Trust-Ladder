@@ -32,7 +32,7 @@ Harness adapters and full-runtime distribution contracts.
 | [plugins/atl-trust-client.mjs](../plugins/atl-trust-client.mjs) | ATL DSH web client bundle: chat turn verdict, approval detail, session panel section, settings card. |
 | [plugins/atl-trust-host.mjs](../plugins/atl-trust-host.mjs) | ATL DSH host plugin: pre-execute gate, recheck job, snapshot/action/receipt routes, /trust /verify /gates. |
 | [plugins/atl-trust-tui.mjs](../plugins/atl-trust-tui.mjs) | ATL dsh-TUI bundle layer: verdict renderer, footer field, status line, and the /trust and /verify scenes. |
-| [plugins/deepseek-client.mjs](../plugins/deepseek-client.mjs) | dsh unmounts the keyed main slot on every tab switch and remounts it on return, |
+| [plugins/deepseek-client.mjs](../plugins/deepseek-client.mjs) | Every optional surface is off until the owner enables it on the host's |
 | [plugins/deepseek-frame.mjs](../plugins/deepseek-frame.mjs) | Runs inside the same-origin DSH frame; all ATL traffic uses the authenticated |
 | [plugins/deepseek-host.mjs](../plugins/deepseek-host.mjs) | Host-native UI for DeepSeek Harness (issue #34): reuse the host's own |
 | [plugins/deepseek-panel.mjs](../plugins/deepseek-panel.mjs) | Connection's exact Fetch routes enforce host trust, browser authentication, |
@@ -656,6 +656,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/daemon_race_test.mjs](../verification/daemon_race_test.mjs) | Executable regression check for daemon race. |
 | [verification/daemon_test.mjs](../verification/daemon_test.mjs) | Executable regression check for daemon. |
 | [verification/dashboard_test.mjs](../verification/dashboard_test.mjs) | Executable regression check for dashboard. |
+| [verification/deepseek_client_surfaces_test.mjs](../verification/deepseek_client_surfaces_test.mjs) | Executable regression check for deepseek client surfaces. |
 | [verification/deepseek_host_ui_test.mjs](../verification/deepseek_host_ui_test.mjs) | Executable regression check for deepseek host ui. |
 | [verification/deepseek_panel_test.mjs](../verification/deepseek_panel_test.mjs) | Executable regression check for deepseek panel. |
 | [verification/deepseek_plugin_settings_test.mjs](../verification/deepseek_plugin_settings_test.mjs) | Executable regression check for deepseek plugin settings. |
