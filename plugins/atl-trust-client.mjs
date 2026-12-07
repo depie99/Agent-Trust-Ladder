@@ -607,7 +607,7 @@ function NativeCard(props) {
         h('button', {
           type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running,
           onClick: () => { void postAction({ action: 'recheck', itemId, sessionId: sessionId || null }); },
-        }, running ? h(React.Fragment, null, h('span', { 'data-atl': 'spinner', 'aria-hidden': 'true' }), 'Re-sitting\u2026') : 'Re-sit test'),
+        }, running ? h(React.Fragment, null, h('span', { 'data-atl': 'spinner', 'aria-hidden': 'true' }), 'Re-verifying\u2026') : 'Re-verify evidence'),
       ),
     ),
     h('div', { 'data-atl': 'card-rows' },
@@ -1097,6 +1097,10 @@ function TrustTabBody(props) {
     : RUNG_NAMES.map((label, level) => ({ level, label: 'L' + level, name: label, earned: level <= rung.level, why: level === rung.level ? 'you are here' : 'held' }));
   const receipts = trust && Array.isArray(trust.receipts) ? trust.receipts : [];
   const itemId = requested || (verdict && verdict.itemId ? String(verdict.itemId) : '');
+  // Re-sit and Receipt are operations on a receipt. With none selected there is
+  // nothing to re-run or open, so the tab shows an empty state instead of two
+  // controls that can only fail.
+  const canAct = Boolean(itemId);
   const running = recheckRunning(snapshot);
   const status = verdict ? String(verdict.status) : 'missing';
   const missing = questions.filter((q) => q && q.status === 'missing');
@@ -1138,14 +1142,21 @@ function TrustTabBody(props) {
     verdict && verdict.treeHash ? 'tree ' + String(verdict.treeHash) : '',
     recordedClock ? 'recorded ' + recordedClock : (verdict && Number.isFinite(verdict.ageDays) ? verdict.ageDays + 'd ago' : ''),
   ].filter(Boolean).join(' \u00B7 ');
+  // Only a verdict with an item is a receipt. A bare L0 verdict has itemId null
+  // and must not render a phantom "null · 0 of 5" row.
+  const receiptRows = receipts.length > 0
+    ? receipts
+    : (verdict && verdict.itemId ? [{ itemId: String(verdict.itemId), ok: status === 'verified', passed: verdict.passed, total: verdict.total, updatedAt: verdict.recordedAt }] : []);
   return h('div', { 'data-atl': 'trust-tab', 'data-item': itemId || undefined },
     h('div', { 'data-atl': 'trust-head' },
       h('div', null,
         h('div', { 'data-atl': 'trust-title' }, 'Trust'),
         h('div', { 'data-atl': 'trust-sub' }, 'Feedback loop \u00B7 this session')),
-      h('button', {
-        type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
-      }, running ? 'Re-sitting\u2026' : 'Re-sit test'),
+      canAct
+        ? h('button', {
+            type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
+          }, running ? 'Re-verifying\u2026' : 'Re-verify evidence')
+        : null,
     ),
     h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-statement' }, statement),
@@ -1166,13 +1177,14 @@ function TrustTabBody(props) {
       ),
       reason ? h('div', { 'data-atl': 'trust-why' }, reason) : null,
     ),
-    h('div', { 'data-atl': 'trust-block' },
+    canAct ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-head' },
         h('div', { 'data-atl': 'trust-section-title' }, 'Receipt ' + itemId),
         h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'ghost', onClick: openReceipt }, receiptText ? 'Hide' : 'Receipt'),
       ),
-      h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
-      ...questions.map((question, index) => {
+      h(React.Fragment, null,
+            h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
+            ...questions.map((question, index) => {
         const state = proofState(question);
         const missingIndex = questions.findIndex((q) => q && q.status === 'missing');
         const activeRow = openRow === null ? (missingIndex >= 0 ? missingIndex : -1) : openRow;
@@ -1199,13 +1211,13 @@ function TrustTabBody(props) {
             state !== 'ok' && state !== 'verified' ? h('button', { type: 'button', 'data-atl': 'run-it', onClick: recheck }, 'Run it') : null,
           ) : null,
         );
-      }),
-      h(ValidTrack, { verdict, status, explain: true }),
+            }),
+            h(ValidTrack, { verdict, status, explain: true })),
       receiptText ? h(ReceiptView, { text: receiptText, onClose: () => setReceiptText('') }) : null,
-    ),
-    h('div', { 'data-atl': 'trust-block' },
+    ) : null,
+    receiptRows.length > 0 ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-title' }, 'Receipts'),
-      ...(receipts.length > 0 ? receipts : (verdict ? [{ itemId: String(verdict.itemId), ok: status === 'verified', passed: verdict.passed, total: verdict.total, updatedAt: verdict.recordedAt }] : [])).slice(0, 5).map((receipt, index) => {
+      ...receiptRows.slice(0, 5).map((receipt, index) => {
         const fullId = String(receipt && receipt.itemId ? receipt.itemId : '');
         const shortId = fullId.length > 18 ? fullId.slice(0, 17) + '\u2026' : fullId;
         const passed = Number.isFinite(receipt && receipt.passed) ? receipt.passed : (receipt && receipt.ok ? 5 : 4);
@@ -1223,7 +1235,7 @@ function TrustTabBody(props) {
           h('span', { 'data-atl': 'receipt-meta' }, meta),
         );
       }),
-    ),
+    ) : null,
   );
 }
 

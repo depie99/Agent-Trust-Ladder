@@ -177,6 +177,19 @@ test('every data-atl styling selector is produced by the client (dead-selector g
   assert.deepEqual(dead, [], 'styling selectors that match no element the client renders: ' + dead.join(', '));
 });
 
+test('the Trust tab gates receipt actions and names the recheck honestly', () => {
+  // With no receipt selected, Re-sit and Receipt can only fail. The tab must
+  // show the empty state and no controls, and must not turn a bare L0 verdict
+  // (itemId null) into a phantom "null · 0 of 5" receipt row.
+  assert.ok(clientSource.includes('const canAct = Boolean(itemId)'), 'one guard derives from the selected receipt');
+  assert.ok(clientSource.includes("canAct ? h('div', { 'data-atl': 'trust-block' }"), 'the receipt block only renders with a receipt');
+  assert.ok(clientSource.includes("'data-atl': 'open-receipt-button'"), 'the receipt control lives inside that block');
+  assert.ok(!clientSource.includes("'trust-empty'"), 'no placeholder copy stands in for a missing receipt');
+  assert.ok(clientSource.includes('verdict && verdict.itemId ? [{ itemId'), 'a bare L0 verdict cannot become a receipt row');
+  assert.ok(clientSource.includes("'Re-verify evidence'"), 'the control is named for what it does');
+  assert.ok(!clientSource.includes("'Re-sit test'"), 'the overstated label is gone');
+});
+
 test('selector registry exposes every data-atl surface and the R37 slot allowlist', () => {
   for (const name of REQUIRED_DATA_ATL) {
     assert.ok(ATL_SELECTORS[name], 'selector missing for data-atl ' + name);
