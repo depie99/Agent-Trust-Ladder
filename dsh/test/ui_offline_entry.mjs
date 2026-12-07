@@ -102,12 +102,19 @@ const mount = (id, Component, props) => { const node = document.createElement('d
     }
     const tab = slots.find((s) => s.name === 'sidebar.right.pane.tab');
     check('tab body registered', !!tab);
-    if (tab && (scenario === 'verified' || scenario === 'stale')) {
+    if (tab) {
       mount('tab', tab.Component, { sessionId: 's1', ctx });
       await wait(250);
-      check('tab body shows rung', document.body.textContent.includes('L3'));
-      check('six rung segments', document.querySelectorAll('[data-atl="rung-seg"]').length === 6, String(document.querySelectorAll('[data-atl="rung-seg"]').length));
-      check('six-rung label', document.body.textContent.includes('Show all 6 rungs'));
+      if (scenario === 'verified' || scenario === 'stale') {
+        check('tab body shows rung', document.body.textContent.includes('L3'));
+        check('six rung segments', document.querySelectorAll('[data-atl="rung-seg"]').length === 6, String(document.querySelectorAll('[data-atl="rung-seg"]').length));
+        check('six-rung label', document.body.textContent.includes('Show all 6 rungs'));
+        check('re-verify gated on a receipt', document.querySelectorAll('[data-atl="recheck-button"]').length === 1);
+        check('re-verify label', document.body.textContent.includes('Re-verify evidence'));
+      } else {
+        check('no re-verify without a receipt', document.querySelectorAll('[data-atl="recheck-button"]').length === 0);
+        check('no receipt action without a receipt', document.querySelectorAll('[data-atl="open-receipt-button"]').length === 0);
+      }
     }
     const dock = slots.find((s) => s.name === 'conversation.input.dock');
     if (dock) {
