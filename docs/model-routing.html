@@ -44,7 +44,11 @@
 <p>The policy lives in <a href="https://github.com/depie99/Agent-Trust-Ladder/blob/main/config/model-routing.json"><code>config/model-routing.json</code></a>. Replace <code>configure-me</code> with models the team actually has access to, then run:</p>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-text">python scripts/validate_model_routing.py
 </code></pre>
-</div><p>The default loop is:</p>
+</div><p>Routing reads the configured slot model (<code>roles.&lt;slot&gt;.model</code>) when the project
+has no explicit provider or model pin and automatic model routing is off. An
+explicit task/provider route and resource-policy automatic model selection still
+take precedence. <code>configure-me</code> is treated as unconfigured, never as a model id.</p>
+<p>The default loop is:</p>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-text">route → plan → implement → independent review → fix/iterate → verify → log
 </code></pre>
 </div><p>The reviewer should use a different model or an intentionally independent context. If that is impossible, disclose it in the evidence packet and do not treat the result as an independent review.</p>

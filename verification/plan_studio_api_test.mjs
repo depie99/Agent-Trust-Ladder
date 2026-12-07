@@ -54,6 +54,22 @@ const fakeInvoke = async ({ request }) => {
 
 const running = await startControlPlaneServer(root, { planningInvoke: fakeInvoke });
 const post = async (pathname, body) => fetch(`${running.url}${pathname.replace(/^\//, "")}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(async (response) => ({ status: response.status, body: await response.json() }));
+
+// A DSH conversation capture creates one Plan Studio draft per
+// [session, message, kind] and returns the same draft on a retry.
+const captured = await post("/api/plan/conversation-capture", { sessionId: "dsh-session", messageId: "dsh-message", kind: "task", text: "Fix the flaky test" });
+assert.equal(captured.status, 201, "a new capture creates a draft");
+assert.equal(captured.body.existed, false);
+assert.equal(captured.body.draft.stage, "frame");
+assert.equal(captured.body.draft.capture.flow, "Quick task");
+assert.equal(captured.body.draft.capture.message_id, "dsh-message");
+const capturedRetry = await post("/api/plan/conversation-capture", { sessionId: "dsh-session", messageId: "dsh-message", kind: "task", text: "Fix the flaky test" });
+assert.equal(capturedRetry.status, 200, "a retried capture is not a new draft");
+assert.equal(capturedRetry.body.existed, true);
+assert.equal(capturedRetry.body.draft.id, captured.body.draft.id);
+assert.equal(loadPlanDraft(root, captured.body.draft.id).capture.kind, "task");
+const refusedCapture = await post("/api/plan/conversation-capture", { sessionId: "dsh-session", messageId: "dsh-message", kind: "unknown", text: "Nope" });
+assert.equal(refusedCapture.status, 400, "an unsupported capture kind is refused");
 const readSnapshot = async () => {
   const shell = await fetch(running.url);
   const cookie = shell.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
@@ -87,6 +103,12 @@ try {
   assert.match(client, /aria-busy/, "the plan output marks itself busy while model generation is pending");
   assert.match(client, /data-rejected-plan-preview/, "a rejected model response renders in Card 03 as a review-only full-plan preview");
   assert.match(client, /if \(studioBusy\) return/, "a pending request cannot spend a second model-planning session");
+  // Plan Studio question disclosures (issue #8): only the overview card carries
+  // a stable id; a rendered row is always collapsed and never points at markup
+  // it cannot coexist with.
+  assert.match(client, /id="studio-overview-question-\$\{escapeHtml\(source\)\}/, "the overview question card emits a stable id");
+  assert.match(client, /class="q-row"[^>]*aria-expanded="false"/, "question rows report a static collapsed state");
+  assert.ok(!client.includes('aria-controls="studio-overview-question-'), "question rows never point at a card that replaces them");
   assert.match(client, /disabled aria-disabled/, "the visible generate control is semantically disabled while pending");
 
   const providers = await fetch(`${running.url}api/providers`).then((response) => response.json());

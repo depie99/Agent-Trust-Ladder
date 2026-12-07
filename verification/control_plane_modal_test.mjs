@@ -40,6 +40,23 @@ try {
     assert.equal(await dialog.count(), 1);
     assert.equal(await dialog.getAttribute("aria-labelledby"), "modalTitle");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "fTitle");
+    // Issue #104: an over-long title must explain the limit and keep the
+    // draft in the form instead of rendering Error(true) as "true".
+    const longTitle = "x".repeat(241);
+    await page.locator("#fTitle").fill(longTitle);
+    await page.locator("#fDesc").fill("This draft must survive validation.");
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    const formError = page.locator("#taskFormError");
+    await formError.waitFor();
+    assert.match(await formError.textContent(), /240 characters or fewer/, "validation names the title limit");
+    assert.doesNotMatch(await formError.textContent(), /^true$/, "validation never renders a boolean as the message");
+    assert.equal(await page.locator("#fTitle").inputValue(), longTitle, "the rejected title is preserved");
+    assert.equal(await page.locator("#fDesc").inputValue(), "This draft must survive validation.", "the rejected draft is preserved");
+    assert.equal(await dialog.count(), 1, "the form remains open after validation fails");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "taskFormError", "the alert receives focus");
+    await page.locator("#fTitle").fill("");
+    await page.locator("#fDesc").fill("");
+    await page.locator("#fTitle").focus();
     const bounds = await dialog.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= viewport.width + 1 && bounds.y + bounds.height <= viewport.height + 1, `task modal fits ${viewport.width}x${viewport.height}`);
     await page.keyboard.press("Shift+Tab");
@@ -90,7 +107,12 @@ try {
     });
     await workspace.locator('[data-action="blocker-fix:T-022:0"]').first().click();
     assert.match(await dialog.locator(".dialogbody").textContent(), /codex\/gpt-5\.6-terra/);
+    // Wait for the confirm request itself: Playwright's click resolves before
+    // the routed fetch reaches the handler, so reading the captured body
+    // immediately races the network on slower runners.
+    const fixRequest = page.waitForRequest("**/api/task-recovery/fix");
     await dialog.locator('[data-action="blocker-fix-confirm:T-022:0"]').click();
+    confirmedFix = (await fixRequest).postDataJSON();
     assert.equal(confirmedFix?.confirm, true);
     assert.equal(confirmedFix?.fix?.model, "gpt-5.6-terra");
     await dialog.getByText(/Provider route set to codex\/gpt-5\.6-terra/).waitFor();
