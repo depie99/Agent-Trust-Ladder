@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { apply as applyTrustClient } from './atl-trust-client.mjs';
 const h = React.createElement;
 const PANEL = 'atl-control-plane';
 // Every optional surface is off until the owner enables it on the host's
@@ -398,5 +399,9 @@ export function apply(ctx) {
   // The settings form is the one ATL surface that is always registered, so the
   // owner can turn the others on without editing files.
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@depie99/atl-plugin' }, () => AtlConfig(ctx)));
+  // Ali's trust surfaces ship in this client too. They bring their own slots;
+  // a host without the right sidebar keeps the plugin working without them.
+  try { applyTrustClient(ctx); }
+  catch (error) { console.error('[ATL] trust client unavailable', error.message); }
   void readSettings().then(settings => { if (settings) registerSurfaces(ctx, settings.surfaces || {}); });
 }

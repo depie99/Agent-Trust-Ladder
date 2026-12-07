@@ -22,7 +22,7 @@ export const name = '@depie99/atl-trust-dsh';
 export const inject = ['slots', 'sidebarRightTabs', 'sidebarRight'];
 
 /** Package name doubled as the bundle id and the plugins.bundle.config key. */
-const PACKAGE = '@depie99/atl-trust-dsh';
+const PACKAGE = '@depie99/atl-plugin';
 /** Right-pane tab identity (R24). */
 const TRUST_TAB_ID = PACKAGE + '/trust';
 const TRUST_TAB_KIND = 'atl-trust';

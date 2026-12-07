@@ -55,7 +55,7 @@ export function buildPlugins({ out = path.join(root, 'dist', 'plugins'), targets
     identity.description = 'Full ATL: engineering skills, workflows, persistent tasks, bounded execution and the local Control Plane.';
     fs.mkdirSync(path.join(dest, 'plugin-ui'));
     fs.writeFileSync(path.join(dest, 'plugin-ui', 'panel.js'), panelScript);
-    const pkg = { name: '@depie99/atl-plugin', version: metadata.version, description: identity.description, type: 'module', license: 'MIT', engines: { node: '>=22' }, files: ['atl-release.json', '.zcode-plugin', 'runtime', 'skills', 'config', 'commands', 'verification', 'docs', 'plugins', 'plugin-ui', 'cordis.patch.yml', 'gemini-extension.json', 'GEMINI.md', 'start.cmd', 'start.sh', 'README.md', 'README.fa.md', 'GUIDE.md', 'USAGE.md', 'LICENSE'], bin: { atl: 'runtime/atl-manager.mjs', 'atl-connect': 'runtime/atl-connect.mjs' } };
+    const pkg = { name: '@depie99/atl-plugin', version: metadata.version, description: identity.description, type: 'module', license: 'MIT', engines: { node: '>=22' }, files: ['atl-release.json', '.zcode-plugin', 'runtime', 'skills', 'config', 'commands', 'verification', 'docs', 'plugins', 'dsh', 'plugin-ui', 'cordis.patch.yml', 'gemini-extension.json', 'GEMINI.md', 'start.cmd', 'start.sh', 'README.md', 'README.fa.md', 'GUIDE.md', 'USAGE.md', 'LICENSE'], bin: { atl: 'runtime/atl-manager.mjs', 'atl-connect': 'runtime/atl-connect.mjs' } };
     const json = (file, value) => { fs.mkdirSync(path.dirname(path.join(dest, file)), { recursive: true }); fs.writeFileSync(path.join(dest, file), JSON.stringify(value, null, 2) + '\n'); };
     pkg.dependencies = sourcePackage.dependencies || {};
     pkg.bundledDependencies = Object.keys(pkg.dependencies);
@@ -79,9 +79,9 @@ export function buildPlugins({ out = path.join(root, 'dist', 'plugins'), targets
       pkg.main = './plugins/deepseek.mjs';
       pkg.exports = { '.': './plugins/deepseek.mjs' };
       pkg.exports['./client'] = './plugin-ui/deepseek-client.js';
-      pkg.engines.dsh = '>=0.2.2-rc.1 <0.3.0';
+      pkg.engines.dsh = '>=0.2.3-alpha.3 <0.3.0';
       pkg.dsh = { bundle: { patch: './cordis.patch.yml' } };
-      pkg.dsh.client = { platform: 'web', inject: ['@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-plugin-manager'] };
+      pkg.dsh.client = { platform: 'web', inject: ['@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-plugin-manager', '@deepseek-ai/dsh-client-ui-chat', '@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-ui-session-panel', '@deepseek-ai/dsh-client-ui-sidebar-right', '@deepseek-ai/dsh-client-ui-workspace'] };
       fs.writeFileSync(path.join(dest, 'cordis.patch.yml'), '- insert:\n    - id: agent-trust-ladder\n      name: "@depie99/atl-plugin"\n');
     } else if (target === 'gemini') {
       json('gemini-extension.json', { name: metadata.name, version: metadata.version, mcpServers: { atl: { command: 'node', args: ['${extensionPath}/runtime/atl-plugin-mcp.mjs'] } }, contextFileName: 'GEMINI.md' });
