@@ -236,7 +236,7 @@ test("S1 through the plugin: stale edit is allowed after one recheck job (no car
   try {
     await seed({ root: root, now: NOW - 8 * DAY });
     const ctx = fakeCtx();
-    apply(ctx, { root: root });
+    apply(ctx, { root: root, verifyCommand: 'node -e "process.exit(0)"' });
     const result = await decisionFor(ctx, {
       name: "write",
       arguments: { file_path: "src/app.js" },

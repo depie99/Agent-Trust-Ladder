@@ -2,16 +2,21 @@
 // ATL manager ledger (issue #114, phase P1).
 //
 // One repo-local, human-reviewable store per checkout:
-//   <root>/.trust/manager/state.json      snapshot: atomic rename + revision CAS
-//   <root>/.trust/manager/receipts.jsonl  append-only audit trail, monotonic seq
-//   <root>/.trust/manager/state.lock      container-safe cross-process lock
-//   <root>/.trust/manager/receipt.json    machine receipt for "attested" mode
+//   <root>/.trust/manager/dsh/state.json      snapshot: atomic rename + revision CAS
+//   <root>/.trust/manager/dsh/receipts.jsonl  append-only audit trail, monotonic seq
+//   <root>/.trust/manager/dsh/state.lock      container-safe cross-process lock
+//   <root>/.trust/manager/dsh/receipt.json    machine receipt for "attested" mode
+//
+// The DSH ledger lives in its own "dsh/" directory: ATL Core owns
+// .trust/manager/state.json for its task state, and the two documents have
+// different schemas. A pre-0.9.7 DSH ledger found at the old path is moved here
+// once, but only when it parses as a DSH state (Core state is never touched).
 //
 // Modes:
 //   local    -> the working-tree snapshot is the ledger. Divergence from HEAD
 //               is a visible diff, not a denial.
 //   attested -> the working receipt bytes must equal
-//               "git show HEAD:.trust/manager/receipt.json", AND the current
+//               "git show HEAD:.trust/manager/dsh/receipt.json", AND the current
 //               tree_hash must equal the tree_hash recorded in that receipt.
 //
 // tree_hash uses a temporary GIT_INDEX_FILE and:
@@ -62,9 +67,11 @@ const NL = "\n";
 const EMPTY = "";
 
 export function ledgerPaths(root) {
-  const dir = path.join(root, ".trust", "manager");
+  const manager = path.join(root, ".trust", "manager");
+  const dir = path.join(manager, "dsh");
   return {
     root,
+    manager,
     dir,
     state: path.join(dir, "state.json"),
     receipts: path.join(dir, "receipts.jsonl"),
@@ -72,6 +79,28 @@ export function ledgerPaths(root) {
     lock: path.join(dir, "state.lock"),
     tmp: path.join(dir, "tmp"),
   };
+}
+
+// One-time adoption of a DSH ledger written before the dsh/ split. Core's
+// state.json and a DSH state share a path but not a schema, so this only moves
+// a file that is DSH-shaped; anything else is left exactly where Core expects it.
+function migrateLegacyDshState(root) {
+  const target = ledgerPaths(root);
+  const legacyState = path.join(target.manager, "state.json");
+  try {
+    if (fs.existsSync(target.state) || !fs.existsSync(legacyState)) return false;
+    const parsed = JSON.parse(fs.readFileSync(legacyState, "utf8"));
+    if (!isStateLike(parsed)) return false;
+    fs.mkdirSync(target.dir, { recursive: true });
+    fs.renameSync(legacyState, target.state);
+    for (const name of ["receipts.jsonl", "receipt.json"]) {
+      const from = path.join(target.manager, name);
+      if (fs.existsSync(from)) fs.renameSync(from, path.join(target.dir, name));
+    }
+    return true;
+  } catch (error) {
+    return false;
+  }
 }
 
 function iso(ts) {
@@ -735,7 +764,7 @@ export class Ledger {
         }
         let committed = null;
         try {
-          committed = execFileSync("git", ["show", "HEAD:.trust/manager/receipt.json"], {
+          committed = execFileSync("git", ["show", "HEAD:.trust/manager/dsh/receipt.json"], {
             cwd: this.#root,
             timeout: 30000,
             maxBuffer: 8 * 1024 * 1024,
@@ -744,7 +773,7 @@ export class Ledger {
         } catch (error) {
           committed = null;
           reasons.push(
-            "receipt bytes cannot be compared: HEAD:.trust/manager/receipt.json is missing or the root is not a git repository"
+            "receipt bytes cannot be compared: HEAD:.trust/manager/dsh/receipt.json is missing or the root is not a git repository"
           );
         }
         let bytesOk = false;
@@ -753,12 +782,12 @@ export class Ledger {
           name: "receipt-bytes",
           ok: bytesOk,
           detail: bytesOk
-            ? "working receipt equals HEAD:.trust/manager/receipt.json"
+            ? "working receipt equals HEAD:.trust/manager/dsh/receipt.json"
             : (working
               ? (committed
-                ? "working receipt differs from HEAD:.trust/manager/receipt.json"
-                : "HEAD has no .trust/manager/receipt.json")
-              : "working .trust/manager/receipt.json is missing"),
+                ? "working receipt differs from HEAD:.trust/manager/dsh/receipt.json"
+                : "HEAD has no .trust/manager/dsh/receipt.json")
+              : "working .trust/manager/dsh/receipt.json is missing"),
         });
         if (!bytesOk && working && committed) {
           reasons.push("receipt bytes differ from the committed receipt");
@@ -877,6 +906,7 @@ export function openLedger(options = {}) {
   const ttlMs = Number.isFinite(options.ttlMs) ? options.ttlMs : 30000;
   const resolvedRoot = path.resolve(root);
   assertSafeDir(resolvedRoot, path.join(resolvedRoot, ".trust"));
+  migrateLegacyDshState(resolvedRoot);
   return new Ledger({
     root: resolvedRoot,
     mode,

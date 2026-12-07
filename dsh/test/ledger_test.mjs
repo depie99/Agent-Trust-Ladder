@@ -153,10 +153,10 @@ test("API surface: frozen evidence questions and the required methods", () => {
       assert.equal(typeof ledger[methods[i]], "function", methods[i] + " must be a method");
     }
     const paths = ledgerPaths(root);
-    assert.equal(paths.state, path.join(root, ".trust", "manager", "state.json"));
-    assert.equal(paths.receipts, path.join(root, ".trust", "manager", "receipts.jsonl"));
-    assert.equal(paths.receipt, path.join(root, ".trust", "manager", "receipt.json"));
-    assert.equal(paths.lock, path.join(root, ".trust", "manager", "state.lock"));
+    assert.equal(paths.state, path.join(root, ".trust", "manager", "dsh", "state.json"));
+    assert.equal(paths.receipts, path.join(root, ".trust", "manager", "dsh", "receipts.jsonl"));
+    assert.equal(paths.receipt, path.join(root, ".trust", "manager", "dsh", "receipt.json"));
+    assert.equal(paths.lock, path.join(root, ".trust", "manager", "dsh", "state.lock"));
   } finally {
     cleanup(root);
   }
@@ -320,6 +320,50 @@ test("treeHash survives a repo that gitignores .trust", () => {
     fs.writeFileSync(path.join(root, "a.txt"), "two\n");
     assert.notEqual(ledger.treeHash(), first, "a real edit still changes tree_hash");
     assert.match(git(root, ["status", "--porcelain", "--ignored", "--", ".trust"]), /^!! \.trust\/$/m);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("the DSH ledger leaves an ATL Core state.json untouched", async () => {
+  const root = mkRepo();
+  try {
+    const coreState = JSON.stringify({ version: 1, revision: 1, tasks: { "T-001": { id: "T-001", status: "triaged" } } }, null, 2) + NL;
+    fs.mkdirSync(path.join(root, ".trust", "manager"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".trust", "manager", "state.json"), coreState);
+    const ledger = openLedger({ root: root });
+    assert.equal(ledger.read().corrupt, false, "a Core state is not the DSH ledger");
+    await ledger.setRung({ item: "T-001", rung: "L2", cap: "L3", by: "lead" });
+    assert.equal(
+      fs.readFileSync(path.join(root, ".trust", "manager", "state.json"), "utf8"),
+      coreState,
+      "Core state stays byte-identical when the DSH ledger writes"
+    );
+    assert.ok(fs.existsSync(path.join(root, ".trust", "manager", "dsh", "state.json")), "DSH state is separate");
+    assert.equal(git(root, ["status", "--porcelain", "--", ".trust/manager/dsh"]).length > 0, true);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a legacy DSH state moves under dsh/ once and stays readable", () => {
+  const root = mkRepo();
+  try {
+    fs.mkdirSync(path.join(root, ".trust", "manager"), { recursive: true });
+    const legacy = {
+      version: 1,
+      revision: 3,
+      seq: 2,
+      items: { "T-9": { id: "T-9", title: "legacy item", rung: "L2", evidence: [] } },
+      created_at: new Date(0).toISOString(),
+      updated_at: new Date(0).toISOString(),
+    };
+    fs.writeFileSync(path.join(root, ".trust", "manager", "state.json"), JSON.stringify(legacy));
+    const ledger = openLedger({ root: root });
+    assert.equal(ledger.read().corrupt, false);
+    assert.equal(ledger.read().state.items["T-9"].title, "legacy item");
+    assert.equal(fs.existsSync(path.join(root, ".trust", "manager", "state.json")), false, "the legacy file moved");
+    assert.ok(fs.existsSync(path.join(root, ".trust", "manager", "dsh", "state.json")));
   } finally {
     cleanup(root);
   }
@@ -603,7 +647,7 @@ test("local and attested boundary reports behave as #114 specifies", async () =>
     assert.equal(uncommitted.checks[0].ok, false);
     assert.equal(uncommitted.ok, false);
 
-    git(repo, ["add", "-f", ".trust/manager/receipt.json"]);
+    git(repo, ["add", "-f", ".trust/manager/dsh/receipt.json"]);
     git(repo, ["commit", "-qm", "receipt"]);
     const committed = attested.boundary();
     assert.equal(committed.ok, true, "a committed receipt on an unchanged tree passes");
@@ -613,11 +657,11 @@ test("local and attested boundary reports behave as #114 specifies", async () =>
     assert.ok(attested.receiptMarkdown("T-1").includes("L3 CI"));
 
     // 1. an uncommitted edit of the receipt fails the bytes check
-    fs.appendFileSync(path.join(repo, ".trust", "manager", "receipt.json"), " ");
+    fs.appendFileSync(path.join(repo, ".trust", "manager", "dsh", "receipt.json"), " ");
     const edited = attested.boundary();
     assert.equal(edited.checks[0].ok, false);
     assert.equal(edited.ok, false);
-    git(repo, ["checkout", "--", ".trust/manager/receipt.json"]);
+    git(repo, ["checkout", "--", ".trust/manager/dsh/receipt.json"]);
     assert.equal(attested.boundary().ok, true);
 
     // 2. an amended tree with a stale receipt fails the tree-hash check
