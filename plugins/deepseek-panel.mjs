@@ -4,10 +4,11 @@ import { createPanelGateway } from '../runtime/lib/plugin-panel.mjs';
 import { frameBootstrap } from './deepseek-frame.mjs';
 import { createSnapshotPoller } from './snapshot-transport.mjs';
 import { readPluginSettings, writePluginSettings } from './plugin-settings.mjs';
+import { optionalService } from './deepseek-host.mjs';
 
 const projectRecords = new WeakMap();
 async function workspaceRows(ctx) {
-  const registry = ctx?.workspaceRegistry;
+  const registry = optionalService(ctx, 'workspaceRegistry');
   const rows = typeof registry?.list === 'function' ? await registry.list() : [];
   return (Array.isArray(rows) ? rows : []).filter(row => typeof row?.path === 'string').map(row => ({
     id: row.id || row.path,
@@ -18,7 +19,7 @@ async function workspaceRows(ctx) {
 async function defaultProject(ctx) {
   const settings = readPluginSettings();
   if (settings.defaultWorkspace && fs.existsSync(settings.defaultWorkspace)) return settings.defaultWorkspace;
-  const registry = ctx?.workspaceRegistry;
+  const registry = optionalService(ctx, 'workspaceRegistry');
   const list = typeof registry?.list === 'function' ? await registry.list() : [];
   const recent = projectRecords.get(ctx);
   if (recent) {
@@ -46,7 +47,7 @@ export function registerDeepSeekPanel(ctx, host, workspaceContext = ctx, integra
     const body = await request.json().catch(() => ({}));
     const requested = typeof body?.project === 'string' ? body.project.trim() : '';
     const project = requested || await defaultProject(workspaceContext);
-    const registered = await workspaceContext?.workspaceRegistry?.resolveByPath?.(project);
+    const registered = await optionalService(workspaceContext, 'workspaceRegistry')?.resolveByPath?.(project);
     if (!registered?.path) throw new Error('Choose a project registered in the host workspace list.');
     // The host registry owns project identity; ATL only initializes the selected
     // directory's task state and never creates another workspace record.
