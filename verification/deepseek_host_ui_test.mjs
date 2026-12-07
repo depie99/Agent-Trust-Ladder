@@ -54,15 +54,20 @@ try {
   const report = applyHostIntegrations(full.ctx, reportHost);
   assert.deepEqual(report.commands.filter((name) => !name.includes(":")), ["atl", "atl-task", "atl-approve", "atl-add"], "the three issue-named slash commands plus /atl-add must register");
   assert.equal(report.jobs, true, 'host jobs must be detected using start/wait');
-  assert.equal(report.actionCards, true, 'owner action cards must be detected');
+  assert.equal(report.actionCards, 'disabled (enable in the ATL plugin settings)', 'the approval card ships off by default');
   assert.equal(report.directoryPicker, true, 'directory picker availability is reported honestly');
   assert.equal(report.approval, true, 'approval capability is reported honestly');
-  assert.equal(report.actionCards, true, 'action-card capability is reported honestly');
+  const { writePluginSettings } = await import('../plugins/plugin-settings.mjs');
+  writePluginSettings({ surfaces: { approvalCard: true } });
+  const cardReport = applyHostIntegrations(mockCtx().ctx, spyHost());
+  assert.equal(cardReport.actionCards, true, 'enabling the approval card registers the kind');
+  writePluginSettings({ surfaces: { approvalCard: false } });
   const client = fs.readFileSync(path.join(repo, 'plugins/deepseek-client.mjs'), 'utf8');
+  assert.match(client, /surfaces\.controlPlane === true/, 'the Control Plane registers only when enabled');
+  assert.match(client, /surfaces\.tasksTab === true/, 'the task tab registers only when enabled');
   assert.match(client, /sidebarRightTabs\.register/);
   assert.match(client, /api\/atl\/request/);
   assert.match(client, /setTimeout\(refresh, 5000\)/, 'the native task tab refreshes its live task list');
-  assert.match(client, /atl-marketplace#16[\s\S]*not ported/, 'the source records that the marketplace dock was superseded');
   assert.doesNotMatch(client, /sidebarRight\.openTab|atl-work/, 'no Control Plane iframe dock is registered inside DSH chrome');
   assert.match(client, /@depie99\/atl-plugin\/tasks/, 'the host-native tasks tab remains the sidebar surface');
   assert.match(client, /conversation\.chat\.assistant-actions/, 'the per-message action registers into the Chat action row');
@@ -108,7 +113,7 @@ try {
   const bare = applyHostIntegrations({}, spyHost());
   assert.deepEqual(bare.commands, [], "no commands may register without ctx.commands");
   assert.equal(bare.jobs, false);
-  assert.equal(bare.actionCards, false);
+  assert.equal(bare.actionCards, 'disabled (enable in the ATL plugin settings)');
   assert.equal(bare.directoryPicker, false);
 
   // 5. The host registry is the project source; the plugin-mode default
@@ -146,7 +151,10 @@ try {
     reflect: { get: name => name === "actionCards" ? undefined : undefined },
     get actionCards() { throw new Error('cannot get property "actionCards" without inject'); },
   };
+  const { writePluginSettings: writeSurfaces } = await import("../plugins/plugin-settings.mjs");
+  writeSurfaces({ surfaces: { approvalCard: true } });
   assert.equal(applyHostIntegrations(cordisLike, spyHost()).actionCards, false, "a missing action-cards bundle must degrade, not throw");
+  writeSurfaces({ surfaces: { approvalCard: false } });
   assert.equal(optionalService({ actionCards: { register() {} } }, "actionCards").register instanceof Function, true, "plain fixtures keep direct property access");
 
   console.log("PASS: DeepSeek host integrations use current command/job/action-card contracts, native task tab, and the host workspace registry");
