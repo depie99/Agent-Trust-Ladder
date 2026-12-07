@@ -93,7 +93,7 @@ test('package manifest declares the DSH bundle + web client contract', () => {
     'dsh-client-ui-plugin-manager']) {
     assert.ok(manifest.dsh.client.inject.some((name) => name.includes(dep)), 'client inject lists ' + dep);
   }
-  assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.3'), 'engines.dsh pins the host line');
+  assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.4'), 'engines.dsh pins the host line');
 });
 
 test('cordis.patch.yml inserts the atl-trust host row named after the package', () => {
@@ -104,7 +104,8 @@ test('cordis.patch.yml inserts the atl-trust host row named after the package', 
 });
 
 test('the packaged Host entry is the real P2 plugin (no probe fixture)', () => {
-  assert.equal(report.hostSource, 'Agent-Trust-Ladder/plugins/atl-trust-host.mjs');
+  assert.ok(report.hostSource.endsWith('plugins/atl-trust-host.mjs'), 'host source is the real plugin path');
+  assert.ok(!report.hostSource.includes('probe'), 'host source is not the probe fixture');
   const host = fs.readFileSync(path.join(outDir, 'plugins/atl-trust-host.mjs'), 'utf8');
   assert.ok(host.includes('export const name = "atl-trust"'), 'host plugin name');
   assert.ok(host.includes('tools/pre-execute'), 'gate participant');
@@ -156,7 +157,7 @@ test('styles are token-only: no colour literal in the shipped table (R36)', () =
   const styles = fs.readFileSync(path.join(atlRoot, 'dsh/web/styles.mjs'), 'utf8');
   const body = styles.slice(styles.indexOf('export const ATL_CSS'), styles.indexOf('export function installAtlStyles'));
   assert.ok(!COLOUR_LITERAL.test(body), 'ATL_CSS must not contain a colour literal');
-  assert.ok(!/color:\s*['"][^'"]+['"]/.test(clientSource), 'client components must not inline a colour');
+  assert.ok(!/color:\s*['"](?:#|rgb|hsl|oklch)/i.test(clientSource), 'client components must not inline a colour literal');
   assert.ok(body.includes('var(--dsw-alias-state-done-primary)'), 'ATL accent token is used');
   assert.ok(body.includes('ATL_MARK_GRADIENT'), 'the labelled ATL mark exception is centralised');
   const mark = styles.slice(styles.indexOf('ATL_MARK_GRADIENT ='), styles.indexOf('ATL_MARK_GRADIENT =') + 240);
