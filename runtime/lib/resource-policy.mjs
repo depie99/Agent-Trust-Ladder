@@ -4,6 +4,24 @@ import {providerProfile, providerForRole, providerSpec, providerModels, provider
 import {validateProviderEntry} from './userProviders.mjs';
 import {learnedResources} from './execution-report.mjs';
 import {quotaStatus,quotaFailures} from './provider-quota.mjs';
+import {ROLE_SLOT} from './roles.mjs';
+
+// config/model-routing.json is the documented per-slot model policy. It used to
+// be display-only; routing now adopts a configured slot model when the project
+// has no explicit provider/model pin for that role.
+function routingModelFor(config, role) {
+  const root = config?.__resourceRoot;
+  if (!root) return '';
+  const slot = ROLE_SLOT[role];
+  if (!slot) return '';
+  try {
+    const routing = JSON.parse(fs.readFileSync(path.join(root, 'config', 'model-routing.json'), 'utf8'));
+    const model = routing?.roles?.[slot]?.model;
+    if (typeof model !== 'string') return '';
+    const clean = model.trim();
+    return clean && clean !== 'configure-me' ? clean : '';
+  } catch { return ''; }
+}
 
 export const MODEL_TIERS = ['economy', 'standard', 'advanced'];
 export const RESOURCE_DEFAULTS = Object.freeze({enabled:false, default_sessions:8, max_sessions:20, auto_extend:true, auto_models:false, quota_failover:true, max_model_tier:'advanced', models:[]});
@@ -101,6 +119,12 @@ export function routeTask(config,task={},role='rowan',{profile=providerProfile(c
   if (role === "beacon" && task.verification_escalation) {
     assessment.tier = MODEL_TIERS[Math.min(2, level(assessment.tier) + 1)];
     assessment.reasons.push("Escalate once after an unresolved verification session");
+  }
+  // Static per-slot routing applies only when automatic model routing is off;
+  // automatic policy owns model choice when it is enabled.
+  if (!p.auto_models && !selectedWorker && !selectedModel && !profile.byRole?.[role] && !profile.modelByRole?.[role]) {
+    const routingModel = routingModelFor(config, role);
+    if (routingModel) profile.modelByRole[role] = routingModel;
   }
   const pinned=Boolean(selectedWorker||selectedModel||profile.byRole?.[role]||profile.modelByRole?.[role]);
   const base=providerForRole(profile,role);
