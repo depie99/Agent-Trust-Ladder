@@ -27,6 +27,7 @@ import {
   recordGateDecision,
   recordSelection,
   recordToggle,
+  recordToast,
   startRecheck,
 } from "../dsh/lib/engine.mjs";
 import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
@@ -194,6 +195,18 @@ function makeLogger() {
   };
 }
 
+function workspaceRootOf(ctx) {
+  try {
+    const registry = ctx && (ctx.workspaceRegistry || (ctx.reflect && typeof ctx.reflect.get === 'function' ? ctx.reflect.get('workspaceRegistry') : null));
+    if (!registry) return '';
+    const rows = typeof registry.list === 'function' ? registry.list() : (Array.isArray(registry.workspaces) ? registry.workspaces : []);
+    const row = rows.find((item) => item && (item.active === true || item.selected === true)) || rows[0];
+    return row && typeof row.path === 'string' ? row.path : '';
+  } catch { return ''; }
+}
+
+let activationSeed = null;
+
 export function apply(ctx, rawConfig) {
   const logOnce = makeLogger();
   // A bundle must never take the host down: anything that throws here is logged
@@ -202,13 +215,11 @@ export function apply(ctx, rawConfig) {
     const config = normalizeConfig(rawConfig);
     const previewRoots = readPreviewRoots();
     const root = function () {
-      if (config.root && config.root.length > 0) return config.root;
-      try {
-        return process.cwd();
-      } catch (error) {
-        return "";
-      }
+      return config.root && config.root.length > 0 ? config.root : workspaceRootOf(ctx);
     };
+    const initialRoot = root();
+    // Activation owns the one write; the snapshot route only waits for it.
+    activationSeed = initialRoot ? ensureSessionLedger(initialRoot, config) : null;
     registerGate(ctx, config, root, logOnce);
     registerRoutes(ctx, config, root, logOnce, previewRoots);
     registerCommands(ctx, config, root, logOnce);
@@ -229,6 +240,7 @@ function registerGate(ctx, config, root, logOnce) {
     ctx.on("tools/pre-execute", async function (exec, next) {
       try {
         if (!exec || typeof exec.name !== "string") return await next();
+        if (!root()) return await next();
         const decision = await evaluateGate({
           toolName: exec.name,
           args: exec.arguments,
@@ -317,8 +329,10 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots) {
     const sessionId = url.searchParams.get("session") || null;
     const preview = url.searchParams.get("preview") || "";
     const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
-    await ensureSessionLedger(previewRoot || root(), config);
-    const computed = await computeSnapshot({ root: previewRoot || root(), sessionId: sessionId, config: config });
+    const activeRoot = previewRoot || root();
+    if (!activeRoot) return json({ healthy: false, version: 1, error: "No active workspace." }, 200);
+    if (activationSeed) { try { await activationSeed; } catch { /* the read stays fail-quiet */ } }
+    const computed = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
     const snapshot = previewRoots ? Object.assign({}, computed, {
       preview: { options: Object.keys(previewRoots), current: preview || Object.keys(previewRoots)[0] },
     }) : computed;
@@ -436,6 +450,7 @@ function registerCommands(ctx, config, root, logOnce) {
       const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
       const sessionId = sessionIdOf(invocation);
       try {
+        if (!root()) return { kind: "error", text: "No active workspace." };
         await ensureSessionLedger(root(), config);
         if (/^receipt/i.test(raw)) {
           const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
@@ -448,7 +463,9 @@ function registerCommands(ctx, config, root, logOnce) {
           try { await recordSelection({ root: root(), itemId: raw, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
         }
         const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
-        return { kind: "success", text: formatTrustReport(snapshot, { openTab: true }) };
+        const text = formatTrustReport(snapshot);
+        try { await recordToast({ root: root(), text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast trust", error); }
+        return { kind: "success", text: text };
       } catch (error) {
         logOnce("command trust", error);
         return { kind: "error", text: "ATL trust store is unavailable: " + errorMessage(error) };
@@ -483,7 +500,9 @@ function registerCommands(ctx, config, root, logOnce) {
       const sessionId = sessionIdOf(invocation);
       try {
         const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
-        return { kind: "success", text: formatGatesReport(snapshot) };
+        const text = formatGatesReport(snapshot);
+        try { await recordToast({ root: root(), text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast gates", error); }
+        return { kind: "success", text: text };
       } catch (error) {
         logOnce("command gates", error);
         return { kind: "error", text: "ATL gates are unavailable: " + errorMessage(error) };

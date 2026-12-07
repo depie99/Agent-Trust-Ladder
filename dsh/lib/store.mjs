@@ -256,6 +256,14 @@ function recheckState(events) {
 }
 
 function toastFor(events, nowMs) {
+  var note = lastEventOfType(events, "toast");
+  if (note) {
+    var noteTs = Number(note.ts);
+    var notePayload = note.payload && typeof note.payload === "object" ? note.payload : {};
+    if (Number.isFinite(noteTs) && nowMs - noteTs <= TOAST_MS && typeof notePayload.text === "string" && notePayload.text) {
+      return { text: notePayload.text, tone: notePayload.tone === "error" ? "error" : "success" };
+    }
+  }
   var end = lastEventOfType(events, "recheck-end");
   if (!end) return null;
   var ts = Number(end.ts);
@@ -328,6 +336,21 @@ export async function recordToggle(options) {
     },
   });
   return { id: String(input.id), enabled: Boolean(input.enabled) };
+}
+
+export async function recordToast(options) {
+  var input = options && typeof options === "object" ? options : {};
+  var ledger = writerLedger(input);
+  await ledger.append({
+    type: "toast",
+    item: null,
+    payload: {
+      text: String(input.text),
+      tone: input.tone === "error" ? "error" : "success",
+      session: input.sessionId === undefined ? null : input.sessionId,
+    },
+  });
+  return { text: String(input.text) };
 }
 
 export async function recordGateDecision(options) {

@@ -186,10 +186,10 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.receipt.itemId, "T-002");
     assert.match(snapshot.receipt.href, /^\/api\/atl\/trust\/receipt\?item=T-002$/);
     assert.equal(snapshot.trustTab.itemId, "T-002");
-    assert.equal(snapshot.trustTab.ladder.length, 8);
-    assert.equal(snapshot.trustTab.ladder[0].label, "L7");
-    assert.equal(snapshot.trustTab.ladder[7].label, "L0");
-    assert.deepEqual(snapshot.trustTab.ladder[7].earned, true);
+    assert.equal(snapshot.trustTab.ladder.length, 6);
+    assert.equal(snapshot.trustTab.ladder[0].label, "L5");
+    assert.equal(snapshot.trustTab.ladder[5].label, "L0");
+    assert.deepEqual(snapshot.trustTab.ladder[5].earned, true);
     assert.deepEqual(snapshot.trustTab.ladder[0].earned, false);
     assert.equal(snapshot.trustTab.receipts.length, 1);
     assert.equal(snapshot.trustTab.receipts[0].itemId, "T-002");
@@ -225,7 +225,7 @@ test("stale evidence caps the rung at L2 (freshness) and marks every question st
     assert.equal(snapshot.trustTab.whyNot.length, 1, "one deduplicated reason row");
     assert.equal(snapshot.trustTab.whyNot[0].status, "stale");
     assert.match(snapshot.trustTab.whyNot[0].text, /Lapsed: 5 answers/);
-    assert.equal(snapshot.trustTab.ladder[4].why, "next \u00b7 5 stale");
+    assert.equal(snapshot.trustTab.ladder[2].why, "next \u00b7 5 stale");
   } finally {
     cleanup(root);
   }
@@ -355,8 +355,9 @@ test("command formatting keeps the exact product strings and the cap that bound 
   try {
     await seed({ root: root });
     const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: NOW + 8 * DAY });
-    const report = formatTrustReport(snapshot, { openTab: true });
-    assert.match(report.split("\n")[0], /^Opened the Trust tab\. No model message was created\.$/);
+    const report = formatTrustReport(snapshot);
+    assert.match(report.split("\n")[0], /^ATL trust - rung L[0-5]/);
+    assert.doesNotMatch(report, /Opened the Trust tab/);
     assert.match(report, /ATL trust - rung L2 - bound by freshness/);
     assert.match(report, /T-002 - stale - 0\/5 - gate: none - session s1/);
     assert.equal(formatVerifyText(snapshot, "T-002"), "Re-running receipt T-002 on the current tree as a job.");

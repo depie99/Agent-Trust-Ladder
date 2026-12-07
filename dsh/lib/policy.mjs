@@ -1,8 +1,8 @@
 // ============================================================================
-// ATL policy (P2): task classes, rungs L0-L7, and caps.
+// ATL policy (P2): task classes, rungs L0-L5, and caps.
 //
 // Sources (frozen):
-//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: levels L0-L7,
+//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: levels L0-L5,
 //     conservative task-class ceilings, advancement/downgrade rules.
 //   - docs/dsh-trust-surfaces.md: rung {level, cap, label, boundBy};
 //     stale evidence caps at L2 (freshness).
@@ -17,8 +17,6 @@ var LEVEL_ROWS = [
   { level: 3, label: "L3", name: "Behavior verifier", capability: "Prove accepted behavior project-specifically", evidence: "Acceptance examples mapped to credible checks; evidence packet", limit: "No authority to change intent/policy" },
   { level: 4, label: "L4", name: "Bounded investigator", capability: "Investigate defects/changes across one bounded context", evidence: "Reproducible diagnosis, impact analysis, review, regression evidence", limit: "No unsafe cross-boundary or production action" },
   { level: 5, label: "L5", name: "Coordinated delivery", capability: "Coordinate isolated workers on a bounded plan", evidence: "Ownership, integration evidence, independent review", limit: "Shared assumptions are not independent verification" },
-  { level: 6, label: "L6", name: "Bounded automation", capability: "Repeatable low-risk outer loop", evidence: "Retry/time limits, stop gates, rollback, monitoring, repeated success", limit: "No unbounded retries or irreversible actions" },
-  { level: 7, label: "L7", name: "Selective autonomy", capability: "Complete designated low-risk classes under policy", evidence: "Sustained audited history, reliable verification, rollback evidence, owner approval", limit: "Never blanket autonomy" },
 ];
 
 export var LEVELS = Object.freeze(LEVEL_ROWS.map(function (row) { return Object.freeze(Object.assign({}, row)); }));
@@ -66,16 +64,17 @@ var TASK_CLASS_RULES = [
 
 // Parse a rung value ("L3", 3) into a level number; null when absent/invalid.
 export function parseLevel(rung) {
-  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= 7 ? rung : null;
+  // Older records may hold L6/L7; clamp to the enforced top instead of demoting them to L1.
+  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= 7 ? Math.min(5, rung) : null;
   if (typeof rung !== "string") return null;
   var match = /^l?\s*([0-7])$/i.exec(rung.trim());
-  return match ? Number(match[1]) : null;
+  return match ? Math.min(5, Number(match[1])) : null;
 }
 
 export function labelForLevel(level) {
   var value = Number(level);
-  if (!Number.isInteger(value) || value < 0 || value > 7) return null;
-  return "L" + value;
+  if (!Number.isInteger(value) || value < 0) return null;
+  return "L" + Math.min(5, value);
 }
 
 export function classCeiling(taskClass) {
@@ -213,7 +212,7 @@ export function rungFor(options) {
   // exactly that case: the evidence is verified now even though the last
   // recording stored a lower rung.
   var explicitAssessed = Number.isInteger(input.assessed) && input.assessed >= 0 && input.assessed <= 7
-    ? input.assessed
+    ? Math.min(5, input.assessed)
     : null;
   var assessed = explicitAssessed !== null
     ? explicitAssessed

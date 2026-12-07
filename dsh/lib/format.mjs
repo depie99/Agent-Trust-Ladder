@@ -98,7 +98,6 @@ function pendingGateFor(snapshot, itemId) {
 export function formatTrustReport(snapshot, options) {
   var opts = options && typeof options === "object" ? options : {};
   var lines = [];
-  if (opts.openTab) lines.push("Opened the Trust tab. No model message was created.");
   var rung = snapshot && snapshot.rung ? snapshot.rung : null;
   lines.push("ATL trust - rung " + formatRung(rung));
   var item = snapshot && snapshot.verdict ? snapshot.verdict : null;

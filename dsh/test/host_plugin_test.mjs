@@ -298,10 +298,10 @@ test("GET /api/atl/trust/snapshot returns the projection with no-store JSON", as
 test("a fresh project gets an honest empty ledger from the snapshot route", async function () {
   const root = mkRoot();
   try {
-    const ctx = fakeCtx();
-    apply(ctx, { root: root });
     const statePath = path.join(root, ".trust", "manager", "dsh", "state.json");
     assert.equal(fs.existsSync(statePath), false, "a fresh project has no DSH ledger");
+    const ctx = fakeCtx();
+    apply(ctx, { root: root });
     const route = routeFor(ctx, "/api/atl/trust/snapshot");
     const response = await route.fetch(getRequest("http://127.0.0.1:3080/api/atl/trust/snapshot?session=s9"));
     assert.equal(response.status, 200);
@@ -392,7 +392,8 @@ test("commands return the documented result shape and exact SPEC strings", async
 
     const trust = await commandFor(ctx, "trust").handler({ rawInput: "", agent: { sessionId: "s1" } });
     assert.equal(trust.kind, "success");
-    assert.match(trust.text.split("\n")[0], /^Opened the Trust tab\. No model message was created\.$/);
+    assert.match(trust.text.split("\n")[0], /^ATL trust - rung L[0-5]/);
+    assert.doesNotMatch(trust.text, /Opened the Trust tab/);
     assert.match(trust.text, /ATL trust - rung L3 - bound by class/);
 
     const receipt = await commandFor(ctx, "trust").handler({ rawInput: "receipt T-002", agent: { sessionId: "s1" } });

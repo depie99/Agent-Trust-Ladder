@@ -43,6 +43,7 @@ import {
   recordGateDecision,
   recordSelection,
   recordToggle,
+  recordToast,
 } from "./store.mjs";
 
 export const JOB_KIND = "atl-verify";
@@ -615,9 +616,10 @@ export async function evaluateGate(options) {
       }));
     }
     if (recheck && Number.isInteger(recheck.earnedLevel) && recheck.earnedLevel >= 0 && recheck.earnedLevel <= 7) {
+      var clamped = Math.min(5, recheck.earnedLevel);
       earned = Object.assign({}, earned, {
-        level: recheck.earnedLevel,
-        label: policy.labelForLevel(recheck.earnedLevel) || earned.label,
+        level: clamped,
+        label: policy.labelForLevel(clamped) || earned.label,
       });
     }
     // Promotion is persisted, not just returned: without it every later edit
@@ -701,4 +703,4 @@ export async function evaluateGate(options) {
 // ---- audit events used by the routes and commands -------------------------
 // The writers live in store.mjs (the projection and its append-only UI state
 // belong together); engine re-exports them so the plugin has one import site.
-export { recordSelection, recordToggle, recordGateDecision };
+export { recordSelection, recordToggle, recordToast, recordGateDecision };
