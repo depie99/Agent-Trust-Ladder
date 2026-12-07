@@ -45,6 +45,12 @@ composition for the repo root.
 | ATL repo package | `@depie99/atl` 0.2.0 | `dsh.bundle.patch: ./cordis.patch.yml` (inserts `atl-trust-host -> @depie99/atl/host` and `atl-trust-tui -> @depie99/atl/tui`), `exports["./host"]`, `exports["./tui"]`; `dsh-plugin.json` id `com.depie99.atl` (dsh-TUI manifest 0.15) | the ATL package itself; the bundle row composition a profile needs |
 | Installable web bundle | `@depie99/atl-trust-dsh` 0.9.0 | `main: ./host.mjs`, `exports["./client"]: ./client.js`, `dsh.client.platform: web`, `dsh.bundle.patch: ./cordis.patch.yml` (inserts `atl-trust -> @depie99/atl-trust-dsh`) | the package the conformance test installs: host plugin + React client half |
 
+**Ledger location (0.9.7).** The trust ledger lives in `.trust/manager/dsh/` (`state.json`,
+`receipts.jsonl`, `receipt.json`, `state.lock`, `tmp/`). ATL Core owns
+`.trust/manager/state.json` for its task state; the two documents have different schemas and
+must not share a file. A pre-0.9.7 DSH ledger found at the old path is moved under `dsh/` once,
+and only when it parses as a DSH state - a Core state is never touched.
+
 The manifest id `com.depie99.atl` is the *declarative plugin id*; DSH bundle rows are keyed by the
 **npm package name** (`@depie99/atl-trust-dsh`), which is also the `plugins.bundle.config` key the
 client registers. A DSH profile resolves a bundle row's bare name through the package's
@@ -207,6 +213,22 @@ The five keys are the host plugin's own `Config` keys (`gate, verdict, panel, pi
 toggle writes `{action: "toggle", id, enabled}` straight into the plugin Config; a write is refused
 only when the host schema rejects the value.
 
+### Other Config keys
+
+| key | Meaning | Default |
+|---|---|---|
+| `root` | Workspace the ledger is anchored at; empty means the host working directory | `""` |
+| `taskClass` | Which class ceiling applies when the path does not imply one | `feature_work` |
+| `staleDays` | Evidence TTL | `7` |
+| `ladderFile` | Ladder prose referenced by receipts | `references/ladder.md` |
+| `verifyCommand` | Command a recheck runs in `root`; its exit status is the verdict | `""` |
+
+**Verification semantics.** A recheck with `verifyCommand` set runs that command. Stale answers are
+re-bound to the current tree only after it exits 0, and all five answers must still be present and
+fresh. With no command the recheck is evidence-only: it never re-records a stale answer and stale
+evidence blocks promotion. This is the default fail-closed posture; set `verifyCommand` (for
+example `node --test`) so a re-sit actually runs the project checks.
+
 **Fail-quiet rendering.** The card renders `null` unless the snapshot is healthy (`snapshot.healthy === true`);
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
 `data-plugin="@depie99/atl-trust-dsh"`) but it has zero children. That is the designed behaviour, not
@@ -220,6 +242,12 @@ DOM contract asserted by the conformance test (no CSS/text scraping needed):
 "Evidence pins and PR gate (stretch)" and carries `[data-atl="toggle-stretch"]` = `stretch`.
 
 ---
+
+## 7a. Platform limits
+
+The suite and the install guide assume a POSIX host: tests use POSIX paths and symlinks, and
+`verifyCommand` runs through the platform shell. CI runs on Linux. Windows is not verified; treat
+it as unsupported until a CI job proves install, recheck and the TUI layer there.
 
 ## 8. Verification
 

@@ -145,54 +145,57 @@ async function safeAppend(ledger, event) {
   }
 }
 
-// The default recheck verifier. It is a real verifier over ledger bytes: every
-// five questions must be answered; stale answers are re-recorded at the current
-// tree hash (the recheck re-ran the check); missing answers fail the recheck.
-async function defaultVerify(options) {
-  var ledger = options.ledger;
-  var itemId = options.itemId;
-  var tree = ledger.treeHash();
-  var missing = ledger.missingQuestions(itemId);
-  if (missing.length > 0) {
-    var evidence = ledger.evidence(itemId);
-    var answered = evidence.length;
-    return {
-      ok: false,
-      itemId: itemId,
-      detail: "missing evidence: " + missing.map(questionLabel).join(", "),
-      treeHash: tree,
-      passed: answered,
-      total: 5,
-    };
-  }
-  var current = ledger.evidence(itemId);
-  var staleEntries = current.filter(function (entry) { return entry.stale; });
-  for (var i = 0; i < staleEntries.length; i += 1) {
+function staleAnswers(ledger, itemId) {
+  return ledger.evidence(itemId).filter(function (entry) { return entry.stale; });
+}
+
+// Only a verifier that actually ran the checks may re-bind stale answers to the
+// current tree. The default verifier does not run checks, so it never re-stamps.
+async function rebindStale(ledger, itemId, tree) {
+  var stale = staleAnswers(ledger, itemId);
+  for (var i = 0; i < stale.length; i += 1) {
     await ledger.recordEvidence({
       item: itemId,
-      question: staleEntries[i].question,
-      answer: staleEntries[i].answer,
-      artifact: staleEntries[i].artifact,
+      question: stale[i].question,
+      answer: stale[i].answer,
+      artifact: stale[i].artifact,
       treeHash: tree,
     });
   }
-  var after = ledger.evidence(itemId);
-  var stillStale = after.filter(function (entry) { return entry.stale; });
-  var remainingMissing = ledger.missingQuestions(itemId);
-  var passed = 5 - remainingMissing.length - stillStale.length;
-  if (remainingMissing.length > 0 || stillStale.length > 0) {
+}
+
+function freshnessVerdict(ledger, itemId, tree) {
+  var missing = ledger.missingQuestions(itemId);
+  var stale = staleAnswers(ledger, itemId);
+  var passed = 5 - missing.length - stale.length;
+  if (missing.length > 0 || stale.length > 0) {
     return {
       ok: false,
       itemId: itemId,
-      detail: remainingMissing.length > 0
-        ? "missing evidence: " + remainingMissing.map(questionLabel).join(", ")
-        : "stale evidence remains: " + stillStale.map(function (entry) { return questionLabel(entry.question); }).join(", "),
+      detail: missing.length > 0
+        ? "missing evidence: " + missing.map(questionLabel).join(", ")
+        : "stale evidence: " + stale.map(function (entry) { return questionLabel(entry.question); }).join(", "),
       treeHash: tree,
       passed: Math.max(0, passed),
       total: 5,
     };
   }
   return { ok: true, itemId: itemId, detail: null, treeHash: tree, passed: 5, total: 5 };
+}
+
+// The default verifier reads ledger bytes only: every answer must exist and be
+// fresh at the current tree. It never re-records a stale answer, because it did
+// not run the check that would prove the answer still holds. Configure a
+// verifier command (host Config.verifyCommand) for a recheck that runs checks.
+async function defaultVerify(options) {
+  var ledger = options.ledger;
+  var tree = ledger.treeHash();
+  var verdict = freshnessVerdict(ledger, options.itemId, tree);
+  if (verdict.ok) return verdict;
+  if (/^stale evidence/.test(String(verdict.detail || ""))) {
+    verdict.detail = verdict.detail + " - configure verifyCommand or re-record the answers after running the checks";
+  }
+  return verdict;
 }
 
 async function verifyOnce(options) {
@@ -205,7 +208,24 @@ async function verifyOnce(options) {
       evidence: options.ledger.evidence(options.itemId),
       missing: options.ledger.missingQuestions(options.itemId),
     });
-    return normalizedVerdict(options.itemId, result);
+    var verdict = normalizedVerdict(options.itemId, result);
+    if (!verdict.ok) return verdict;
+    // The configured verifier ran on this tree, so stale answers may be bound to
+    // it; all five answers still have to be present and fresh afterwards.
+    var tree = options.ledger.treeHash();
+    await rebindStale(options.ledger, options.itemId, tree);
+    var fresh = freshnessVerdict(options.ledger, options.itemId, tree);
+    if (!fresh.ok) return fresh;
+    return {
+      ok: true,
+      itemId: options.itemId,
+      detail: verdict.detail === undefined ? null : verdict.detail,
+      question: verdict.question === undefined ? null : verdict.question,
+      treeHash: tree,
+      passed: 5,
+      total: 5,
+      earnedLevel: verdict.earnedLevel,
+    };
   }
   return defaultVerify(options);
 }

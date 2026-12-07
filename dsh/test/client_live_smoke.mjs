@@ -83,7 +83,7 @@ function urlFromLog() {
  * evidence the assertions read is then recorded through the real ledger API.
  */
 function resetEmptyLedger(root) {
-  const statePath = path.join(root, '.trust/manager/state.json');
+  const statePath = path.join(root, '.trust/manager/dsh/state.json');
   fs.mkdirSync(path.dirname(statePath), { recursive: true });
   fs.writeFileSync(statePath, JSON.stringify({ version: 1, revision: 1, items: {}, seq: 0 }, null, 2) + '\n');
   return computeSnapshot({ root }).then((snapshot) => {

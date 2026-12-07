@@ -186,6 +186,7 @@ test("S1: stale receipt, recheck passes, rung covers the edit -> allow with NO c
       sessionId: "s1",
       now: T0 + 8 * DAY,
       ctx: { jobs: jobs },
+      deps: { verify: async function () { return { ok: true }; } },
     });
     assert.deepEqual(decision, { kind: "allow" });
     assert.equal(jobs.specs.length, 1, "exactly one recheck job per call");
@@ -379,7 +380,7 @@ test("startRecheck returns a job id synchronously and runRecheck awaits the same
   try {
     await seed({ root: root });
     const jobs = fakeJobs();
-    const started = startRecheck("T-002", { root: root, now: T0 + 8 * DAY, ctx: { jobs: jobs } });
+    const started = startRecheck("T-002", { root: root, now: T0 + 8 * DAY, ctx: { jobs: jobs }, verify: async function () { return { ok: true }; } });
     assert.equal(started.jobId, "job-1");
     assert.equal(jobs.specs[0].spec.owner, undefined, "an owned job would inject a completion notice into the agent turn");
     assert.equal(started.label, "atl verify T-002");
@@ -391,6 +392,21 @@ test("startRecheck returns a job id synchronously and runRecheck awaits the same
     const evidence = ledger.evidence("T-002");
     assert.equal(evidence.length, 5);
     assert.ok(evidence.every(function (entry) { return entry.stale === false; }));
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a stale recheck without a verifier fails and does not promote", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" });
+    const verdict = await runRecheck("T-002", { root: root, now: T0 + 8 * DAY });
+    assert.equal(verdict.ok, false, "stale evidence must not pass a recheck that ran no checks");
+    assert.match(verdict.detail, /stale evidence/);
+    assert.match(verdict.detail, /verifyCommand/);
+    const ledger = openLedger({ root: root, now: function () { return T0 + 8 * DAY; }, ttlMs: 7 * DAY });
+    assert.equal(ledger.read().state.items["T-002"].rung, "L2", "the rung stays where it was");
   } finally {
     cleanup(root);
   }
@@ -411,6 +427,7 @@ test("a passing recheck promotes a stale L2 receipt to L3 and persists it", asyn
       sessionId: "s1",
       now: T0 + 8 * DAY,
       ctx: { jobs: jobs },
+      deps: { verify: async function () { return { ok: true }; } },
     });
     assert.deepEqual(first, { kind: "allow" });
     assert.equal(jobs.specs.length, 1);
@@ -445,6 +462,7 @@ test("a passing recheck still asks when the task-class ceiling holds it below th
       root: root,
       sessionId: "s1",
       now: T0 + 8 * DAY,
+      deps: { verify: async function () { return { ok: true }; } },
     });
     assert.equal(decision.kind, "ask");
     assert.match(decision.reason, /ceiling holds this work at L2/);
@@ -505,7 +523,7 @@ test("a standalone passing recheck promotes the stored rung without a gate", asy
   const root = mkRoot();
   try {
     await seed({ root: root, rung: "L2" });
-    const verdict = await runRecheck("T-002", { root: root, now: T0 + 8 * DAY });
+    const verdict = await runRecheck("T-002", { root: root, now: T0 + 8 * DAY, verify: async function () { return { ok: true }; } });
     assert.equal(verdict.ok, true);
     const ledger = openLedger({ root: root, now: function () { return T0 + 8 * DAY; }, ttlMs: 7 * DAY });
     assert.equal(ledger.read().state.items["T-002"].rung, 3, "the recheck stored the earned rung");

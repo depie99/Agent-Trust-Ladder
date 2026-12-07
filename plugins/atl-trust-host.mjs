@@ -33,6 +33,7 @@ import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { exec } from "node:child_process";
 
 export const name = "atl-trust";
 export const inject = ["tools", "commands", "jobs", "connection"];
@@ -47,6 +48,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   staleDays: 7,
   root: "",
   taskClass: "feature_work",
+  verifyCommand: "",
 });
 
 function booleanOr(value, fallback) {
@@ -66,6 +68,28 @@ export function normalizeConfig(raw) {
     staleDays: staleDays,
     root: typeof input.root === "string" ? input.root : DEFAULT_CONFIG.root,
     taskClass: typeof input.taskClass === "string" && input.taskClass.length > 0 ? input.taskClass : DEFAULT_CONFIG.taskClass,
+    verifyCommand: typeof input.verifyCommand === "string" ? input.verifyCommand.trim() : DEFAULT_CONFIG.verifyCommand,
+  };
+}
+
+// A configured verifier runs the project's own checks in the repo root. Its exit
+// status is the verdict; stale answers are re-bound only after it passes (engine
+// verifyOnce). No command means the recheck is evidence-only and stale blocks.
+export function makeVerifier(config, root) {
+  const command = config && typeof config.verifyCommand === "string" ? config.verifyCommand.trim() : "";
+  if (!command) return undefined;
+  return async function verifier(context) {
+    const treeHash = context && context.treeHash ? context.treeHash : null;
+    return await new Promise((resolve) => {
+      exec(command, { cwd: root, timeout: 600000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+        if (error) {
+          const detail = String(stderr || stdout || error.message || "verifier failed").trim().slice(0, 500);
+          resolve({ ok: false, detail: detail || "verifier failed", treeHash, passed: 0, total: 5 });
+          return;
+        }
+        resolve({ ok: true, detail: null, treeHash, passed: 5, total: 5 });
+      });
+    });
   };
 }
 
@@ -91,6 +115,9 @@ function validateConfig(raw) {
   }
   if (input.taskClass !== undefined && typeof input.taskClass !== "string") {
     issues.push({ message: "taskClass must be a string", path: ["taskClass"] });
+  }
+  if (input.verifyCommand !== undefined && typeof input.verifyCommand !== "string") {
+    issues.push({ message: "verifyCommand must be a string", path: ["verifyCommand"] });
   }
   if (issues.length > 0) return { issues: issues };
   return { value: normalizeConfig(input) };
@@ -192,6 +219,7 @@ function registerGate(ctx, config, root, logOnce) {
           sessionId: sessionIdOf(exec),
           config: config,
           ctx: ctx,
+          deps: { verify: makeVerifier(config, root()) },
         });
         if (decision && typeof decision.kind === "string") return decision;
         return await next();
@@ -292,7 +320,7 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots) {
       const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
       const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : snapshot.verdict.itemId;
       if (!itemId) return json({ error: "No receipt to recheck." }, 400);
-      const started = startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx });
+      const started = startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, root()) });
       return json({ jobId: started.jobId, itemId: itemId, label: started.label });
     }
     if (action === "select-item") {
@@ -420,7 +448,7 @@ function registerCommands(ctx, config, root, logOnce) {
         const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
         const itemId = raw || snapshot.verdict.itemId;
         if (!itemId) return { kind: "error", text: "No receipt to re-run." };
-        startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx });
+        startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, root()) });
         return { kind: "success", text: formatVerifyText(snapshot, itemId) };
       } catch (error) {
         logOnce("command verify", error);
