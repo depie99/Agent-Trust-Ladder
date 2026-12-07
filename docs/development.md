@@ -10,6 +10,7 @@ Use Node.js 22+, Git, and Python for policy/formal checks.
 npm ci
 node --check runtime/atl-manager.mjs
 python scripts/validate_model_routing.py
+npm run agent-text:check
 npm run docs:check
 ```
 

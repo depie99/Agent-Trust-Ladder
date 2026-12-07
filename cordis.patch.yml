@@ -1,0 +1,7 @@
+# ATL dsh-TUI bundle layer: renderer/status/scene/command seams only.
+# The web host half (gate, jobs, routes) ships separately as
+# @depie99/atl-trust-dsh and declares its own bundle patch, so this package stays
+# loadable on a dsh-TUI profile whose engine predates 0.2.3-alpha.3.
+- insert:
+    - id: atl-trust-tui
+      name: '@depie99/atl/tui'

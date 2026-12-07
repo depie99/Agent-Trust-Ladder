@@ -29,6 +29,9 @@ Harness adapters and full-runtime distribution contracts.
 
 | File | Purpose |
 |---|---|
+| [plugins/atl-trust-client.mjs](../plugins/atl-trust-client.mjs) | ATL DSH web client bundle: chat turn verdict, approval detail, session panel section, settings card. |
+| [plugins/atl-trust-host.mjs](../plugins/atl-trust-host.mjs) | ATL DSH host plugin: pre-execute gate, recheck job, snapshot/action/receipt routes, /trust /verify /gates. |
+| [plugins/atl-trust-tui.mjs](../plugins/atl-trust-tui.mjs) | ATL dsh-TUI bundle layer: verdict renderer, footer field, status line, and the /trust and /verify scenes. |
 | [plugins/deepseek-client.mjs](../plugins/deepseek-client.mjs) | dsh unmounts the keyed main slot on every tab switch and remounts it on return, |
 | [plugins/deepseek-frame.mjs](../plugins/deepseek-frame.mjs) | Runs inside the same-origin DSH frame; all ATL traffic uses the authenticated |
 | [plugins/deepseek-host.mjs](../plugins/deepseek-host.mjs) | Host-native UI for DeepSeek Harness (issue #34): reuse the host's own |
@@ -46,6 +49,8 @@ Runtime and routing contracts: define policy and allowed behavior.
 
 | File | Purpose |
 |---|---|
+| [config/agent-surfaces.json](../config/agent-surfaces.json) | agent surfaces: source/configuration for its containing feature. |
+| [config/agent-text.json](../config/agent-text.json) | agent text: source/configuration for its containing feature. |
 | [config/jev.json](../config/jev.json) | jev: source/configuration for its containing feature. |
 | [config/manager-state-contract.json](../config/manager-state-contract.json) | manager state contract: source/configuration for its containing feature. |
 | [config/manager.json](../config/manager.json) | manager: source/configuration for its containing feature. |
@@ -149,7 +154,9 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/docs-refresh-verification.md](../docs/docs-refresh-verification.md) | Documentation verification record. |
 | [docs/documentation.html](../docs/documentation.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/documentation.md](../docs/documentation.md) | Documentation workflow. |
-| [docs/e2e-issues.md](../docs/e2e-issues.md) | Full E2E issue log. |
+| [docs/dsh-trust-security.html](../docs/dsh-trust-security.html) | Generated public route; edit its Markdown source in docs/site.json. |
+| [docs/dsh-trust-security.md](../docs/dsh-trust-security.md) | DSH trust bundle security model. |
+| [docs/dsh-trust-surfaces.md](../docs/dsh-trust-surfaces.md) | ATL native DSH trust surfaces - install, config, verification. |
 | [docs/execution-reports.html](../docs/execution-reports.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/execution-reports.md](../docs/execution-reports.md) | Execution & resources report. |
 | [docs/favicon.svg](../docs/favicon.svg) | Visual source or retained historical capture; see the diagram library. |
@@ -158,12 +165,10 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/guides.html](../docs/guides.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/guides.md](../docs/guides.md) | Feature and how-to map. |
 | [docs/index.html](../docs/index.html) | Generated public route; edit its Markdown source in docs/site.json. |
-| [docs/issue-intake-overnight-e2e.md](../docs/issue-intake-overnight-e2e.md) | Issue intake and overnight delivery: end-to-end scenario. |
 | [docs/issue-sources.html](../docs/issue-sources.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/issue-sources.md](../docs/issue-sources.md) | Issue sources. |
 | [docs/jev.html](../docs/jev.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/jev.md](../docs/jev.md) | Jev smart routing in ATL. |
-| [docs/linkedin-launch-post.md](../docs/linkedin-launch-post.md) | LinkedIn launch post. |
 | [docs/mermaid-loader.js](../docs/mermaid-loader.js) | Local, pinned Mermaid bundle; diagrams never require a CDN. |
 | [docs/mock-system-e2e-2026-10-29.md](../docs/mock-system-e2e-2026-10-29.md) | ATL issue-to-delivery verification — October 29, 2026. |
 | [docs/model-routing.html](../docs/model-routing.html) | Generated public route; edit its Markdown source in docs/site.json. |
@@ -227,7 +232,6 @@ Developer guides, generated website, visual sources, and historical evidence.
 | [docs/team.md](../docs/team.md) | Agent team. |
 | [docs/troubleshooting.html](../docs/troubleshooting.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/troubleshooting.md](../docs/troubleshooting.md) | Troubleshooting. |
-| [docs/web-control-plane-brief.md](../docs/web-control-plane-brief.md) | ATL Control Plane documentation brief. |
 
 ## runtime
 
@@ -375,6 +379,7 @@ Build, installation, validation, and maintenance programs.
 
 | File | Purpose |
 |---|---|
+| [scripts/agent-text-lint.mjs](../scripts/agent-text-lint.mjs) | Agent-text lint: turns agent-facing prose contracts into executable checks. |
 | [scripts/atl-azure-live-check.mjs](../scripts/atl-azure-live-check.mjs) | Read-only Azure Boards proof for issue #17/#20. |
 | [scripts/build_mode_skills.py](../scripts/build_mode_skills.py) | Modes live one directory below the skill root, so their relative links carry. |
 | [scripts/build-control-plane-css.mjs](../scripts/build-control-plane-css.mjs) | Build the Control Plane UI stylesheet: compile runtime/scss/control-plane.scss |
@@ -399,6 +404,7 @@ Build, installation, validation, and maintenance programs.
 | [scripts/render-ui-frames.mjs](../scripts/render-ui-frames.mjs) | Render plain control-room frames from the real project state so UI changes |
 | [scripts/serve-docs.mjs](../scripts/serve-docs.mjs) | serve docs: source/configuration for its containing feature. |
 | [scripts/ship-release.mjs](../scripts/ship-release.mjs) | Ship one built release to every local surface, then prove it with the parity gate. |
+| [scripts/surface-conformance.mjs](../scripts/surface-conformance.mjs) | surface conformance: source/configuration for its containing feature. |
 | [scripts/sync-skills.mjs](../scripts/sync-skills.mjs) | Compare or safely synchronize installed ATL skills with this checkout. |
 | [scripts/validate_model_routing.py](../scripts/validate_model_routing.py) | validate model routing: source/configuration for its containing feature. |
 
@@ -456,7 +462,6 @@ Agent instruction contracts, references, assets, and executable helpers.
 | [skills/atl-bootstrap/SKILL.md](../skills/atl-bootstrap/SKILL.md) | Authoritative agent skill contract: invocation, workflow, gates, and evidence. |
 | [skills/atl-content-quality/agents/openai.yaml](../skills/atl-content-quality/agents/openai.yaml) | openai: source/configuration for its containing feature. |
 | [skills/atl-content-quality/references/checklist.md](../skills/atl-content-quality/references/checklist.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl-content-quality/references/copy-quality.md](../skills/atl-content-quality/references/copy-quality.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl-content-quality/SKILL.md](../skills/atl-content-quality/SKILL.md) | Authoritative agent skill contract: invocation, workflow, gates, and evidence. |
 | [skills/atl-diagrams/agents/openai.yaml](../skills/atl-diagrams/agents/openai.yaml) | openai: source/configuration for its containing feature. |
 | [skills/atl-diagrams/references/format-selection.md](../skills/atl-diagrams/references/format-selection.md) | Supporting reference for its parent skill; read when that contract requires it. |
@@ -586,8 +591,6 @@ Agent instruction contracts, references, assets, and executable helpers.
 | [skills/atl/references/case-studies.md](../skills/atl/references/case-studies.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/developer-delivery.md](../skills/atl/references/developer-delivery.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/evidence-gates.md](../skills/atl/references/evidence-gates.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl/references/operational-memory.md](../skills/atl/references/operational-memory.md) | Supporting reference for its parent skill; read when that contract requires it. |
-| [skills/atl/references/outcome-economics.md](../skills/atl/references/outcome-economics.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/overnight-batch.md](../skills/atl/references/overnight-batch.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/playbooks.md](../skills/atl/references/playbooks.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/references/project-assessment.md](../skills/atl/references/project-assessment.md) | Supporting reference for its parent skill; read when that contract requires it. |
@@ -610,6 +613,7 @@ Behavior checks, formal models, and synthetic fixtures.
 
 | File | Purpose |
 |---|---|
+| [verification/agent_text_test.mjs](../verification/agent_text_test.mjs) | Executable regression check for agent text. |
 | [verification/approval_test.mjs](../verification/approval_test.mjs) | Executable regression check for approval. |
 | [verification/ask_atl_conversations_test.mjs](../verification/ask_atl_conversations_test.mjs) | Executable regression check for ask atl conversations. |
 | [verification/atl_lazy_pipeline_test.py](../verification/atl_lazy_pipeline_test.py) | atl lazy pipeline test: source/configuration for its containing feature. |
@@ -662,6 +666,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/dispatch_preflight_test.mjs](../verification/dispatch_preflight_test.mjs) | Executable regression check for dispatch preflight. |
 | [verification/dispatcher_test.mjs](../verification/dispatcher_test.mjs) | Executable regression check for dispatcher. |
 | [verification/docs_site_test.mjs](../verification/docs_site_test.mjs) | Executable regression check for docs site. |
+| [verification/dsh_trust_install_test.mjs](../verification/dsh_trust_install_test.mjs) | Executable regression check for dsh trust install. |
 | [verification/e2e/dsh_zero_to_hero_journey.mjs](../verification/e2e/dsh_zero_to_hero_journey.mjs) | DSH zero-to-hero journey — live end-to-end proof of the ATL plugin inside a |
 | [verification/e2e/fake-provider.mjs](../verification/e2e/fake-provider.mjs) | fake provider: source/configuration for its containing feature. |
 | [verification/e2e/full_operation_test.mjs](../verification/e2e/full_operation_test.mjs) | Executable regression check for full operation. |
@@ -806,6 +811,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/state_concurrency_test.mjs](../verification/state_concurrency_test.mjs) | Executable regression check for state concurrency. |
 | [verification/supervisor_runner_test.mjs](../verification/supervisor_runner_test.mjs) | Executable regression check for supervisor runner. |
 | [verification/supervisor_test.mjs](../verification/supervisor_test.mjs) | Executable regression check for supervisor. |
+| [verification/surface_conformance_test.mjs](../verification/surface_conformance_test.mjs) | Executable regression check for surface conformance. |
 | [verification/sync_skills_test.mjs](../verification/sync_skills_test.mjs) | Executable regression check for sync skills. |
 | [verification/task_changes_api_test.mjs](../verification/task_changes_api_test.mjs) | Executable regression check for task changes api. |
 | [verification/task_changes_test.mjs](../verification/task_changes_test.mjs) | Executable regression check for task changes. |
@@ -875,6 +881,10 @@ Reviewed improvement proposals, source material, and catalog.
 | [research/briefs/2026-11-04-atl-phase-23-deferral.md](../research/briefs/2026-11-04-atl-phase-23-deferral.md) | Phase 23 decision record — no extension is selected yet. |
 | [research/index.json](../research/index.json) | index: source/configuration for its containing feature. |
 | [research/README.md](../research/README.md) | ATL Research — the engineering-intelligence store. |
+| [research/records/archive/e2e-issues.md](../research/records/archive/e2e-issues.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/issue-intake-overnight-e2e.md](../research/records/archive/issue-intake-overnight-e2e.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/linkedin-launch-post.md](../research/records/archive/linkedin-launch-post.md) | Dated research decision; preserve its provenance and status. |
+| [research/records/archive/web-control-plane-brief.md](../research/records/archive/web-control-plane-brief.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0001.md](../research/records/R-0001.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0002.md](../research/records/R-0002.md) | Dated research decision; preserve its provenance and status. |
 | [research/records/R-0003.md](../research/records/R-0003.md) | Dated research decision; preserve its provenance and status. |
@@ -979,9 +989,11 @@ Continuous verification, Pages deployment, and package publishing.
 
 | File | Purpose |
 |---|---|
+| [.github/workflows/agent-text.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/agent-text.yml) | Dependency-free: this job installs nothing. The checks are pure Node builtins so they. |
 | [.github/workflows/data-guard.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/data-guard.yml) | data guard: source/configuration for its containing feature. |
 | [.github/workflows/deploy-pages.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/deploy-pages.yml) | deploy pages: source/configuration for its containing feature. |
 | [.github/workflows/docs-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/docs-verify.yml) | docs verify: source/configuration for its containing feature. |
+| [.github/workflows/dsh-trust.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/dsh-trust.yml) | Unit and generated-doc checks for the native DSH bundle. The clean-install. |
 | [.github/workflows/publish-package.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/publish-package.yml) | publish package: source/configuration for its containing feature. |
 | [.github/workflows/runtime-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/runtime-verify.yml) | runtime verify: source/configuration for its containing feature. |
 | [.github/workflows/skills-eval.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/skills-eval.yml) | skills eval: source/configuration for its containing feature. |

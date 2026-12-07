@@ -65,3 +65,11 @@ verification/_probe_*
 # actions/checkout cleanup) or thousands of duplicated files.
 .trust/manager/workspace-archive/
 .trust/manager/revalidation-baseline-*/
+
+# Machine-local host install, plugin builds, and session scratch. A DSH alpha
+# install, its DSH_HOME, npm caches, packed tarballs, and screenshot probes live
+# here; none of them is repository source, and none may be published.
+/.local/
+/artifacts/
+research/run-*/
+depie99-*.tgz

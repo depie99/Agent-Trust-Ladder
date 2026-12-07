@@ -1,0 +1,61 @@
+{
+  "$comment": "Machine-readable contract for agent-facing text. Edit budgets/allowlists here; run `npm run agent-text:check`.",
+  "rootInstructions": "AGENTS.md",
+  "rootBudgetBytes": 600,
+  "rootMaxLines": 10,
+  "skillBudgetBytes": 20000,
+  "skillDescriptionMaxChars": 520,
+  "skillDescriptionMinChars": 40,
+  "totalSkillTextBudgetBytes": 500000,
+  "generatedSkillDirs": [
+    "atl-bootstrap",
+    "atl-frame",
+    "atl-specify",
+    "atl-plan",
+    "atl-implement",
+    "atl-verify",
+    "atl-audit",
+    "atl-trust"
+  ],
+  "allowlistedSkills": {
+    "agent-trust-ladder": "Canonical source skill for the generated atl-<mode> skills; also a compatibility entrypoint.",
+    "atl-plugin": "Standalone setup skill for the bundled plugin; not part of the engineering-mode router.",
+    "verify-atl-manager-lifecycle": "Project-local verification skill for runtime/lib/state.mjs lifecycle changes."
+  },
+  "linkGlobs": [
+    "AGENTS.md",
+    "skills/**/*.md",
+    "commands/**/*.md",
+    "README.md",
+    "GUIDE.md",
+    "USAGE.md",
+    "docs/**/*.md"
+  ],
+  "cliMentionGlobs": [
+    "AGENTS.md",
+    "skills/**/SKILL.md",
+    "commands/**/*.md",
+    "README.md",
+    "GUIDE.md",
+    "USAGE.md"
+  ],
+  "cliExemptions": [],
+  "secretScanGlobs": [
+    "runtime/**/*.mjs"
+  ],
+  "secretScanDenyWords": [
+    "api_key",
+    "apikey",
+    "password"
+  ],
+  "secretScanExempt": [],
+  "duplicateParagraphMinBytes": 320,
+  "duplicateParagraphMaxFiles": 2,
+  "duplicateExcludeGlobs": [
+    "docs/repository-map.md",
+    "evaluations/**",
+    "research/**"
+  ],
+  "totalAgentTextBudgetBytes": 1600000,
+  "requiredSurfaceDirs": ["runtime", "plugins", "commands", "skills", "docs", "verification"]
+}

@@ -1,0 +1,21 @@
+name: Verify agent-facing text
+
+# Dependency-free: this job installs nothing. The checks are pure Node builtins so they
+# run on every push even when the package registry is unavailable.
+on:
+  push:
+  pull_request:
+
+jobs:
+  agent-text:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+      - run: node scripts/agent-text-lint.mjs
+      - run: node verification/agent_text_test.mjs
