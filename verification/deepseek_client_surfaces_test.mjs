@@ -10,7 +10,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(path.join(repo, "plugins/deepseek-client.mjs"), "utf8")
   // The module only needs React at render time, which this test never reaches.
-  .replace(/^import React.*$/m, "const React = { createElement: () => null, useEffect() {}, useRef() {}, useState: value => [value, () => {}] };");
+  .replace(/^import React.*$/m, "const React = { createElement: () => null, useEffect() {}, useRef() {}, useState: value => [value, () => {}] };")
+  // The trust client is a sibling module with its own React import; stub it so
+  // this test stays focused on the surface gates.
+  .replace(/^import \{ apply as applyTrustClient \}.*$/m, "const applyTrustClient = () => {};");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "atl-client-surfaces-"));
 let sequence = 0;
 async function load() {

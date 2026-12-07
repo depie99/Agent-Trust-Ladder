@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-export const sharedTrees = ['runtime', 'skills', 'config', 'commands', 'verification', 'plugins'];
+export const sharedTrees = ['runtime', 'skills', 'config', 'commands', 'verification', 'plugins', 'dsh'];
 // Project manager configuration belongs to the application, never the bundle.
 export const shipFile = source => !['node_modules', '__pycache__'].includes(path.basename(source)) && !/\.log$|\.bak(?:-|$)|^_probe_/.test(path.basename(source)) && !/(?:^|[\\/])config[\\/]manager\.json$/.test(source) && !/(?:^|[\\/])verification[\\/](?:azure_delivery_pilot_test|azure_live_check_test|azure_skills_delivery_test|azure_issue_journey_test|issue_source_ui_journey_test|intake_test|task_preparation_api_test|overnight_issue_e2e_test|plan_repository_scoping_test|plan_studio_journey_test)\.mjs$/.test(source);
 const digest = value => createHash('sha256').update(value).digest('hex');
