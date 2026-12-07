@@ -920,7 +920,7 @@ ${feedbackLine}
       : item.resolved ? '<span class="pill green">Answered</span>' : "";
     const sendLabel = checking ? 'Checking answer…' : assessment?.status === 'pending' || record?.accuracy_followup?.status === 'retry' ? 'Retry answer check' : item.resolved ? 'Update answer' : 'Send answer';
     const sendAction = `${ov ? "ov-question-answer" : "question-answer"}:${source}:${escapeHtml(id)}`;
-    return `<article class="studio-question${ov ? " studio-question-ov" : ""}" ${ov ? 'data-ov-question' : 'data-studio-question'}="${escapeHtml(id)}" data-question-source="${source}"><div class="q-head"><b>Question ${index + 1} of ${total}${source === "candidate" ? " · proposed changes" : ""}</b>${item.blocks_approval === false ? '<span class="pill">optional</span>' : '<span class="pill amber">blocks readiness</span>'}${statePill}</div><p class="q-text" dir="auto">${escapeHtml(question)}</p>${suggestions.length ? `<div class="studio-question-options" role="radiogroup" aria-label="Suggested answers">${suggestions.map((answer) => `<label class="studio-question-option"><input type="radio" name="${escapeHtml(name)}" value="${escapeHtml(answer)}" ${saved === answer ? 'checked' : ''}><span dir="auto">${escapeHtml(answer)}</span>${answer === suggestedAnswer ? '<span class="pill green q-suggested">Suggested</span>' : ""}</label>`).join('')}</div>` : ""}<div class="q-custom"><textarea id="${ov ? "studio-ov-q-custom" : "studio-q-custom"}-${source}-${escapeHtml(id)}" class="input studio-question-custom" rows="2" placeholder="Or write your own answer" aria-label="Custom answer to: ${escapeHtml(question)}">${escapeHtml(suggestions.includes(saved) ? '' : saved)}</textarea>${btn(sendLabel, sendAction, `primary sm ${checking ? 'disabled' : ''}`)}</div>${item.default_answer && !item.resolved ? `<p class="q-default">Current default: ${escapeHtml(item.default_answer)}</p>` : ""}${assessment ? `<p class="q-assess" role="status">${escapeHtml(assessment.explanation || 'Answer saved; checking is pending.')}${assessment.answer ? ` Using: ${escapeHtml(assessment.answer)}` : ''}</p>${assessment.original_answer ? `<span class="muted tiny" style="display:block;margin-top:4px">Your answer: ${escapeHtml(assessment.original_answer)}</span>` : ''}` : ''}</article>`;
+    return `<article ${ov ? `id="studio-overview-question-${escapeHtml(source)}-${escapeHtml(id)}"` : ""} class="studio-question${ov ? " studio-question-ov" : ""}" ${ov ? 'data-ov-question' : 'data-studio-question'}="${escapeHtml(id)}" data-question-source="${source}"><div class="q-head"><b>Question ${index + 1} of ${total}${source === "candidate" ? " · proposed changes" : ""}</b>${item.blocks_approval === false ? '<span class="pill">optional</span>' : '<span class="pill amber">blocks readiness</span>'}${statePill}</div><p class="q-text" dir="auto">${escapeHtml(question)}</p>${suggestions.length ? `<div class="studio-question-options" role="radiogroup" aria-label="Suggested answers">${suggestions.map((answer) => `<label class="studio-question-option"><input type="radio" name="${escapeHtml(name)}" value="${escapeHtml(answer)}" ${saved === answer ? 'checked' : ''}><span dir="auto">${escapeHtml(answer)}</span>${answer === suggestedAnswer ? '<span class="pill green q-suggested">Suggested</span>' : ""}</label>`).join('')}</div>` : ""}<div class="q-custom"><textarea id="${ov ? "studio-ov-q-custom" : "studio-q-custom"}-${source}-${escapeHtml(id)}" class="input studio-question-custom" rows="2" placeholder="Or write your own answer" aria-label="Custom answer to: ${escapeHtml(question)}">${escapeHtml(suggestions.includes(saved) ? '' : saved)}</textarea>${btn(sendLabel, sendAction, `primary sm ${checking ? 'disabled' : ''}`)}</div>${item.default_answer && !item.resolved ? `<p class="q-default">Current default: ${escapeHtml(item.default_answer)}</p>` : ""}${assessment ? `<p class="q-assess" role="status">${escapeHtml(assessment.explanation || 'Answer saved; checking is pending.')}${assessment.answer ? ` Using: ${escapeHtml(assessment.answer)}` : ''}</p>${assessment.original_answer ? `<span class="muted tiny" style="display:block;margin-top:4px">Your answer: ${escapeHtml(assessment.original_answer)}</span>` : ''}` : ''}</article>`;
   }
   function questionCards(draft) {
     const current = draft?.artifact?.open_questions || [];
@@ -949,6 +949,9 @@ ${feedbackLine}
       const key = `${source}:${id}`;
       const question = item.question || item.text || String(item);
       if (studioOverviewQuestion === key) return questionCard(item, index, all.length, source, "overview");
+      // Overview rows are always collapsed: expanding replaces the row with the
+      // question card above, so aria-expanded stays statically false here and
+      // the row never points aria-controls at markup it cannot coexist with.
       if (item.resolved) return `<button type="button" class="q-row" data-action="q-edit:${source}:${escapeHtml(id)}" aria-expanded="false"><span class="pill green">✓ ${escapeHtml(id)}</span><span class="q-row-label" dir="auto">${escapeHtml(question)}</span><span class="q-row-state">answered · <u>Edit</u></span><span class="q-chev" aria-hidden="true">▾</span></button>`;
       return `<button type="button" class="q-row" data-action="q-open:${source}:${escapeHtml(id)}" aria-expanded="false"><span class="pill amber">${escapeHtml(id)} · Unanswered</span><span class="q-row-label" dir="auto">${escapeHtml(question)}</span><span class="q-chev" aria-hidden="true">▾</span></button>`;
     }).join("");
@@ -3322,7 +3325,7 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
     const imported = ["azure", "github", "jira"].includes(task?.source?.type);
     const assignedRepo = task?.repository_id || "";
     const assignmentField = imported ? `<div class="field"><span class="label">Repository assignment</span><p class="sub">Imported requests can affect several repositories. Use Repositories in Sources to link all affected repos.</p></div>` : `<div class="field"><label class="label" for="fRepository">Assign to repository <span class="muted">(optional)</span></label><select class="input" id="fRepository" ${task?.plan_draft_id ? "disabled" : ""}><option value="">This workspace / no repository</option>${(snapshot.supervisor?.projects || []).map((project) => `<option value="${escapeHtml(project.id)}" ${project.id === assignedRepo ? "selected" : ""}>${escapeHtml(project.name)} — ${escapeHtml(project.root)}</option>`).join("")}</select>${task?.plan_draft_id ? '<small class="muted">Plan-created tasks stay bound to their approved repository.</small>' : '<small class="muted">The task will run in a worktree from this repository. This does not start execution.</small>'}</div>`;
-    popup(task ? `Edit ${escapeHtml(task.id)}` : "New ATL task", `<div class="field"><label class="label" for="fTitle">Task title</label><input class="input" id="fTitle" value="${escapeHtml(task?.title || "")}" placeholder="Describe the task"></div><div class="field"><label class="label" for="fDesc">Objective and acceptance criteria</label><textarea class="input" id="fDesc">${escapeHtml(task?.desc || "")}</textarea></div>${assignmentField}<div class="grid two"><div class="field"><label class="label" for="fQueue">Queue</label><select class="input" id="fQueue"><option value="">Unqueued</option>${queues.map((queue) => `<option ${queue.id === defaultQueue ? "selected" : ""} value="${escapeHtml(queue.id)}">${escapeHtml(queue.label)}</option>`).join("")}</select></div><div class="field"><label class="label" for="fPriority">Priority</label><select class="input" id="fPriority">${[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map((row) => `<option value="${row[0]}" ${row[1] === task?.priority ? "selected" : ""}>${row[1]}</option>`).join("")}</select></div></div><p class="sub">New tasks are added to the active queue by default. Queue membership does not start execution.</p>`, btn("Cancel", "close") + btn(task ? "Save task" : "Create task", `save:${task?.id || ""}`, "primary"));
+    popup(task ? `Edit ${escapeHtml(task.id)}` : "New ATL task", `<p id="taskFormError" class="task-form-error red" role="alert" tabindex="-1"></p><div class="field"><label class="label" for="fTitle">Task title</label><input class="input" id="fTitle" value="${escapeHtml(task?.title || "")}" placeholder="Describe the task"></div><div class="field"><label class="label" for="fDesc">Objective and acceptance criteria</label><textarea class="input" id="fDesc">${escapeHtml(task?.desc || "")}</textarea></div>${assignmentField}<div class="grid two"><div class="field"><label class="label" for="fQueue">Queue</label><select class="input" id="fQueue"><option value="">Unqueued</option>${queues.map((queue) => `<option ${queue.id === defaultQueue ? "selected" : ""} value="${escapeHtml(queue.id)}">${escapeHtml(queue.label)}</option>`).join("")}</select></div><div class="field"><label class="label" for="fPriority">Priority</label><select class="input" id="fPriority">${[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map((row) => `<option value="${row[0]}" ${row[1] === task?.priority ? "selected" : ""}>${row[1]}</option>`).join("")}</select></div></div><p class="sub">New tasks are added to the active queue by default. Queue membership does not start execution.</p>`, btn("Cancel", "close") + btn(task ? "Save task" : "Create task", `save:${task?.id || ""}`, "primary"));
     if (!task) {
       // An unsubmitted draft survives panel reloads and harness tab switches via
       // session storage; it is restored whenever the blank form opens again.
@@ -6051,6 +6054,8 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
   }
 
   async function saveTask(id) {
+    const errorNode = $("#taskFormError");
+    if (errorNode) errorNode.textContent = "";
     const title = $("#fTitle")?.value.trim();
     if (!title) return $("#fTitle")?.focus();
     const objective = $("#fDesc")?.value.trim() || title;
@@ -6080,7 +6085,17 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
       filter = "All"; query = ""; queueFilter = "All";
       close(); await refresh(false); page = "tasks"; render();
     } catch (error) {
-      popup("Task save failed", `<p class="red">${escapeHtml(error.message)}</p>`, btn("Close", "close"));
+      // Keep the form and its values in place. Replacing the dialog with a
+      // popup discarded the in-progress draft for a recoverable validation
+      // failure (issue #104); an inline alert lets the user correct the field.
+      const message = String(error?.message || error || "The task could not be saved.");
+      const target = $("#taskFormError");
+      if (target) {
+        target.textContent = message;
+        target.focus({ preventScroll: true });
+      } else {
+        popup("Task save failed", `<p class="red">${escapeHtml(message)}</p>`, btn("Close", "close"));
+      }
     }
   }
 

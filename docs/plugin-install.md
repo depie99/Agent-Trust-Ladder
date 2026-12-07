@@ -60,6 +60,8 @@ dsh --profile atl web
 
 The adapter declares its supported DSH range in `engines.dsh`; recheck it when moving to another DSH release. For a portable archive, run `npm pack --ignore-scripts` inside `dist/plugins/deepseek` and install the resulting `.tgz`. Inside the harness the adapter adds native tools, slash commands, jobs, action cards with an approval gate, a directory picker, a right-sidebar task-board tab, and a Control Plane panel that persists across tab switches.
 
+On a completed assistant message, **Send to ATL** offers four capture kinds (Standard spec, Quick task, Bug investigation, Verification). Sending creates or reuses exactly one Plan Studio draft for that session message and shows the draft id inline; nothing is approved or run by the capture.
+
 The ATL panel shows the full interactive Control Plane by default. A profile can opt into the native ATL task panel, which renders task status from the project's ATL daemon in host styling instead of embedding the Control Plane. Add this to the profile's `cordis.patch.yml` — a patch replaces the whole `config`, and ATL reads only the keys it lists:
 
 ```yaml
@@ -91,6 +93,24 @@ Use the `universal` bundle. Run ATL Connect and select **Other harness**:
 - Directly: `node runtime/atl-connect.mjs` from the bundle directory
 
 The assistant prints the MCP command and a JSON snippet to merge. Snippets are merged by hand — the assistant never edits harness configuration files. Browser-only chats and HTTP-only clients cannot consume a local stdio server. ATL Connect also ships profiles for VS Code / Copilot, OpenCode v1 and v2, Zed, and Continue; a profile follows the documented schema, but tool discovery must be checked in the installed host version.
+
+## Plugin settings
+
+In DeepSeek Harness, open **Plugins → @depie99/atl-plugin**. The bundle's own
+configuration holds the plugin-mode settings:
+
+- **Default workspace** — chosen from the host workspace registry and used the
+  next time ATL opens. Choosing *Host active workspace* follows the host.
+- **Provider binding** — the registered provider plugin-mode runs use. The
+  picker lists installed built-in workers and registered API providers; a
+  planning-only HTTP provider is not offered for task runs.
+- **Host integrations** — what the plugin actually registered in this profile
+  (commands, jobs, picker, action cards, approval, host provider).
+
+Settings are stored beside the ATL home in `~/.atl/dsh-plugin.json` (mode
+inherited from the home directory; no secrets are stored there). ATL no longer
+writes the old `~/.atl/workspace.json` record: the host registry plus the
+default-workspace setting are the only project sources.
 
 ## Verify the installation
 

@@ -37,6 +37,7 @@
 dsh --profile atl web
 </code></pre>
 </div><p>The adapter declares its supported DSH range in <code>engines.dsh</code>; recheck it when moving to another DSH release. For a portable archive, run <code>npm pack --ignore-scripts</code> inside <code>dist/plugins/deepseek</code> and install the resulting <code>.tgz</code>. Inside the harness the adapter adds native tools, slash commands, jobs, action cards with an approval gate, a directory picker, a right-sidebar task-board tab, and a Control Plane panel that persists across tab switches.</p>
+<p>On a completed assistant message, <strong>Send to ATL</strong> offers four capture kinds (Standard spec, Quick task, Bug investigation, Verification). Sending creates or reuses exactly one Plan Studio draft for that session message and shows the draft id inline; nothing is approved or run by the capture.</p>
 <p>The ATL panel shows the full interactive Control Plane by default. A profile can opt into the native ATL task panel, which renders task status from the project's ATL daemon in host styling instead of embedding the Control Plane. Add this to the profile's <code>cordis.patch.yml</code> — a patch replaces the whole <code>config</code>, and ATL reads only the keys it lists:</p>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-yaml">- id: agent-trust-ladder
   config:
@@ -57,6 +58,22 @@ dsh --profile atl web
 <li>Directly: <code>node runtime/atl-connect.mjs</code> from the bundle directory</li>
 </ul>
 <p>The assistant prints the MCP command and a JSON snippet to merge. Snippets are merged by hand — the assistant never edits harness configuration files. Browser-only chats and HTTP-only clients cannot consume a local stdio server. ATL Connect also ships profiles for VS Code / Copilot, OpenCode v1 and v2, Zed, and Continue; a profile follows the documented schema, but tool discovery must be checked in the installed host version.</p>
+<h2 id="plugin-settings">Plugin settings</h2>
+<p>In DeepSeek Harness, open <strong>Plugins → @depie99/atl-plugin</strong>. The bundle's own
+configuration holds the plugin-mode settings:</p>
+<ul>
+<li><strong>Default workspace</strong> — chosen from the host workspace registry and used the
+next time ATL opens. Choosing <em>Host active workspace</em> follows the host.</li>
+<li><strong>Provider binding</strong> — the registered provider plugin-mode runs use. The
+picker lists installed built-in workers and registered API providers; a
+planning-only HTTP provider is not offered for task runs.</li>
+<li><strong>Host integrations</strong> — what the plugin actually registered in this profile
+(commands, jobs, picker, action cards, approval, host provider).</li>
+</ul>
+<p>Settings are stored beside the ATL home in <code>~/.atl/dsh-plugin.json</code> (mode
+inherited from the home directory; no secrets are stored there). ATL no longer
+writes the old <code>~/.atl/workspace.json</code> record: the host registry plus the
+default-workspace setting are the only project sources.</p>
 <h2 id="verify-the-installation">Verify the installation</h2>
 <p>Inside the harness, ask the agent to call <code>atl_info</code>. A working installation reports the release version and a skill list that includes <code>atl</code> and <code>atl-plugin</code>.</p>
 <p>In ZCode Desktop also check:</p>
@@ -84,5 +101,5 @@ dsh --profile atl web
 <li><strong><code>atl</code> is missing after the standalone runtime install</strong> — open a new terminal so the installer-created shim is on PATH.</li>
 </ul>
 <p>More symptoms and fixes: <a href="troubleshooting.html">troubleshooting</a>. Provider authentication and keys: <a href="providers.html">providers</a>. The skill catalog: <a href="skills.html">skills</a>.</p>
-</article><nav class="adjacent" aria-label="Adjacent pages"><a href="getting-started.html"><small>Previous</small>Getting started</a><a href="control-room.html"><small>Next</small>Control Plane</a></nav><footer><a href="https://github.com/depie99/Agent-Trust-Ladder/blob/main/docs/plugin-install.md">View Markdown source ↗</a><a href="documentation.html">Improve this documentation</a><span>MIT</span></footer></main><aside class="page-toc"><h2>On this page</h2><nav aria-label="On this page"><a class="h2" href="#get-a-bundle">Get a bundle</a><a class="h2" href="#add-the-plugin-in-zcode-desktop">Add the plugin in ZCode Desktop</a><a class="h2" href="#add-the-plugin-in-other-harnesses">Add the plugin in other harnesses</a><a class="h3" href="#codex">Codex</a><a class="h3" href="#claude-code">Claude Code</a><a class="h3" href="#deepseek-harness">DeepSeek Harness</a><a class="h3" href="#gemini-cli">Gemini CLI</a><a class="h3" href="#cursor">Cursor</a><a class="h3" href="#any-harness-with-local-stdio-mcp-tools">Any harness with local stdio MCP tools</a><a class="h2" href="#verify-the-installation">Verify the installation</a><a class="h2" href="#update-the-plugin">Update the plugin</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#troubleshoot">Troubleshoot</a></nav></aside></div>
+</article><nav class="adjacent" aria-label="Adjacent pages"><a href="getting-started.html"><small>Previous</small>Getting started</a><a href="control-room.html"><small>Next</small>Control Plane</a></nav><footer><a href="https://github.com/depie99/Agent-Trust-Ladder/blob/main/docs/plugin-install.md">View Markdown source ↗</a><a href="documentation.html">Improve this documentation</a><span>MIT</span></footer></main><aside class="page-toc"><h2>On this page</h2><nav aria-label="On this page"><a class="h2" href="#get-a-bundle">Get a bundle</a><a class="h2" href="#add-the-plugin-in-zcode-desktop">Add the plugin in ZCode Desktop</a><a class="h2" href="#add-the-plugin-in-other-harnesses">Add the plugin in other harnesses</a><a class="h3" href="#codex">Codex</a><a class="h3" href="#claude-code">Claude Code</a><a class="h3" href="#deepseek-harness">DeepSeek Harness</a><a class="h3" href="#gemini-cli">Gemini CLI</a><a class="h3" href="#cursor">Cursor</a><a class="h3" href="#any-harness-with-local-stdio-mcp-tools">Any harness with local stdio MCP tools</a><a class="h2" href="#plugin-settings">Plugin settings</a><a class="h2" href="#verify-the-installation">Verify the installation</a><a class="h2" href="#update-the-plugin">Update the plugin</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#troubleshoot">Troubleshoot</a></nav></aside></div>
 <dialog id="search-dialog"><div class="search-heading"><label for="search-input">Search documentation</label><button id="search-close" aria-label="Close search">Esc</button></div><input id="search-input" type="search" placeholder="Try Jira, queue, Ask ATL, or models" autocomplete="off"><div id="search-results" aria-live="polite"></div></dialog></body></html>

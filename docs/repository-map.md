@@ -39,6 +39,7 @@ Harness adapters and full-runtime distribution contracts.
 | [plugins/deepseek.mjs](../plugins/deepseek.mjs) | Native Cordis contribution: tools use the same bridge as the MCP plugins. |
 | [plugins/panel-entry.mjs](../plugins/panel-entry.mjs) | Marks the plugin presentation for the Control Plane client (default browser stays unmarked). |
 | [plugins/panel-template.html](../plugins/panel-template.html) | panel template: source/configuration for its containing feature. |
+| [plugins/plugin-settings.mjs](../plugins/plugin-settings.mjs) | Plugin-mode settings for the DSH bundle (depie99/atl-marketplace#13). |
 | [plugins/README.md](../plugins/README.md) | ATL harness distribution. |
 | [plugins/snapshot-transport.mjs](../plugins/snapshot-transport.mjs) | Cursor-based polling shared by plugin presentation adapters. It has one |
 
@@ -316,7 +317,7 @@ Executable runtime, browser client, provider adapters, and role prompts.
 | [runtime/lib/redact.mjs](../runtime/lib/redact.mjs) | Redaction applied when records are written to disk, not only when they are |
 | [runtime/lib/render.mjs](../runtime/lib/render.mjs) | Renderers: manager brief (Mira), task views, and the wake-loop action list. |
 | [runtime/lib/research.mjs](../runtime/lib/research.mjs) | The research library: ATL's cumulative engineering-intelligence store. |
-| [runtime/lib/resource-policy.mjs](../runtime/lib/resource-policy.mjs) | resource policy: runtime implementation; inspect exports and matching verification. |
+| [runtime/lib/resource-policy.mjs](../runtime/lib/resource-policy.mjs) | config/model-routing.json is the documented per-slot model policy. It used to |
 | [runtime/lib/resources.mjs](../runtime/lib/resources.mjs) | Task resources are durable references, not prompt noise. Local files are |
 | [runtime/lib/roles.mjs](../runtime/lib/roles.mjs) | Role contracts for the ATL digital team. |
 | [runtime/lib/routines.mjs](../runtime/lib/routines.mjs) | Durable routine scheduler. It only creates internal ATL run records; |
@@ -657,6 +658,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/dashboard_test.mjs](../verification/dashboard_test.mjs) | Executable regression check for dashboard. |
 | [verification/deepseek_host_ui_test.mjs](../verification/deepseek_host_ui_test.mjs) | Executable regression check for deepseek host ui. |
 | [verification/deepseek_panel_test.mjs](../verification/deepseek_panel_test.mjs) | Executable regression check for deepseek panel. |
+| [verification/deepseek_plugin_settings_test.mjs](../verification/deepseek_plugin_settings_test.mjs) | Executable regression check for deepseek plugin settings. |
 | [verification/deepseek_recovery_test.mjs](../verification/deepseek_recovery_test.mjs) | Executable regression check for deepseek recovery. |
 | [verification/dependencies_model.py](../verification/dependencies_model.py) | name -> (tasks [(id, priority)], edges {id: [dep ids]}) — "depends on". |
 | [verification/developer_delivery_contract_test.mjs](../verification/developer_delivery_contract_test.mjs) | Executable regression check for developer delivery contract. |
@@ -725,6 +727,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/knowledge_ui_test.mjs](../verification/knowledge_ui_test.mjs) | Executable regression check for knowledge ui. |
 | [verification/learning_test.mjs](../verification/learning_test.mjs) | Executable regression check for learning. |
 | [verification/lease_test.mjs](../verification/lease_test.mjs) | Executable regression check for lease. |
+| [verification/model_routing_consumption_test.mjs](../verification/model_routing_consumption_test.mjs) | Executable regression check for model routing consumption. |
 | [verification/multi_queue_test.mjs](../verification/multi_queue_test.mjs) | Executable regression check for multi queue. |
 | [verification/my_tasks_fetch_test.mjs](../verification/my_tasks_fetch_test.mjs) | Executable regression check for my tasks fetch. |
 | [verification/my_tasks_kanban_view_test.mjs](../verification/my_tasks_kanban_view_test.mjs) | Executable regression check for my tasks kanban view. |

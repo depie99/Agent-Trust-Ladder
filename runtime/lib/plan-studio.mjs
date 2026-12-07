@@ -1119,7 +1119,7 @@ export function advanceStage(root, draft, stage, patch = {}) {
   return { ...loaded, stage, artifact, stages: readStages(root, { dir }) };
 }
 
-export function savePlanDraft(root, { intent, artifact, stage = "plan", id = null, sourceTaskId = null, repository = null } = {}) {
+export function savePlanDraft(root, { intent, artifact, stage = "plan", id = null, sourceTaskId = null, repository = null, capture = null } = {}) {
   if (!intent) throw new Error("plan draft needs intent");
   // Every persisted stage is schema-checked: frames stay deliberately
   // incomplete, specify/route artifacts must bound behavior and route, and
@@ -1131,8 +1131,41 @@ export function savePlanDraft(root, { intent, artifact, stage = "plan", id = nul
   fs.writeFileSync(path.join(dir, "intent.md"), String(intent).trimEnd() + "\n");
   let sourceRevision = null;
   if (sourceTaskId) { try { sourceRevision = loadState(root).tasks[sourceTaskId]?.source?.revision || null; } catch { /* legacy fixture without state */ } }
-  fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ schema: PLAN_SCHEMA_VERSION, revision: 1, stage, artifact: artifact || null, source_task_id: sourceTaskId || null, source_revision_at_creation: sourceRevision, repository: repository || null, saved_at: new Date().toISOString() }, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ schema: PLAN_SCHEMA_VERSION, revision: 1, stage, artifact: artifact || null, source_task_id: sourceTaskId || null, source_revision_at_creation: sourceRevision, repository: repository || null, ...(capture ? { capture } : {}), saved_at: new Date().toISOString() }, null, 2) + "\n");
   return { id: draftId, dir, intentPath: path.join(dir, "intent.md"), artifactPath: path.join(dir, "artifact.json"), revision: 1, stage, artifact: artifact || null, source_task_id: sourceTaskId || null, repository: repository || null };
+}
+
+// A captured DSH message becomes a Plan Studio draft exactly once per
+// [session, message, kind]: the hash is the draft id, so a retried capture
+// returns the same draft instead of duplicating work. The origin is recorded
+// on the draft envelope so later stages keep their provenance.
+const conversationFlows = new Map([
+  ["plan", "Standard spec"], ["task", "Quick task"],
+  ["investigate", "Bug investigation"], ["verify", "Verification"],
+]);
+
+export function captureConversationDraft(root, { sessionId, messageId, kind, text, repositoryId } = {}) {
+  const flow = conversationFlows.get(kind);
+  if (![sessionId, messageId].every((value) => typeof value === "string" && value.trim() && value.length <= 512) || !flow) {
+    throw new Error("A DSH session, message identity, and supported capture kind are required.");
+  }
+  if (typeof text !== "string" || !text.trim() || text.length > 20000) {
+    throw new Error("Capture text must contain between 1 and 20,000 characters.");
+  }
+  const identity = crypto.createHash("sha256").update(JSON.stringify([sessionId, messageId, kind])).digest("hex");
+  const id = `dsh-${identity}`;
+  const dir = path.join(path.dirname(paths(root).state), "plan-studio", id);
+  fs.mkdirSync(dir, { recursive: true });
+  return withDraftLock(dir, () => {
+    if (fs.existsSync(path.join(dir, "artifact.json"))) {
+      return { draft: loadPlanDraft(root, id), existed: true };
+    }
+    const repository = repositoryId ? repositoryStamp(root, { repository_id: repositoryId }) : null;
+    const capture = { source: "dsh", session_id: sessionId, message_id: messageId, kind, flow };
+    const intent = text.trim();
+    savePlanDraft(root, { id, intent, artifact: generateLocalPlan(intent), stage: "frame", repository, capture });
+    return { draft: loadPlanDraft(root, id), existed: false };
+  });
 }
 
 export function loadPlanDraft(root, id) {

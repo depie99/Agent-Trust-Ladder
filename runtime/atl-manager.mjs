@@ -274,6 +274,7 @@ for (let i = 1; i < argv.length; i++) {
   if (a === "--no-open") { flags.noOpen = true; continue; }
   if (a === "--fresh") { flags.fresh = true; continue; }
   if (a === "--json") { flags.json = true; continue; }
+  if (a === "--clear") { flags.clear = true; continue; }
   if (a === "--expand") { flags.expand = true; continue; }
   if (a === "--mermaid") { flags.mermaid = true; continue; }
   if (a.startsWith("--")) {
@@ -893,6 +894,10 @@ function updateProviderSelection({ clear = false } = {}) {
   } else {
     const previous = providers.default;
     providers.default = worker;
+    // A built-in selection replaces a stored registry override; leaving it in
+    // providers.use would keep running the old provider while the UI shows the
+    // built-in (providerForRole prefers use over default).
+    delete providers.use;
     if (flags.model) {
       providers.model = String(flags.model);
       if (providers.catalog[worker] && typeof providers.catalog[worker] === "object") {
@@ -1429,8 +1434,8 @@ async function dispatch() {
             : await promptSecret("Provider API key / token");
         if (flags["key-env"] && !key) throw new StateError(`--key-env ${flags["key-env"]} is not set in this shell`);
         if (!key) throw new StateError("No key entered. Use a non-empty key or --key-env VAR.");
-        if (worker === "claude" && !base && !flags["base-url"]) {
-          throw new StateError("a base URL is required for custom providers: --base-url https://your-endpoint/api/anthropic");
+        if (!base) {
+          throw new StateError(`a base URL is required for worker "${worker}": pass --base-url for this template`);
         }
         const registry = loadUserProviders();
          const entry = upsertProvider(registry, id, {
@@ -1468,8 +1473,16 @@ async function dispatch() {
         saveUserProviders(registry);
         console.log(`Updated the key for "${id}": ${maskKey(key)} (stored in ~/.atl/providers.json)`);
       } else if (sub === "use") {
+        if (flags.clear) {
+          const cfg = loadConfig();
+          const providers = cfg.providers || (cfg.providers = {});
+          delete providers.use;
+          saveConfig(cfg);
+          console.log("Cleared the project provider; runs follow the built-in default.");
+          return;
+        }
         const id = pos[1] || flags.provider;
-        if (!id) throw new StateError("provider use needs a name: provider use <id> [--role role]");
+        if (!id) throw new StateError("provider use needs a name: provider use <id> [--role role] (or --clear)");
         const registry = loadUserProviders();
         const entry = getProvider(registry, id);
         const builtin = new Set(["codex", "claude", "gapgpt"]);

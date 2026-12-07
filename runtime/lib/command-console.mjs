@@ -460,6 +460,10 @@ export function dispatchTuiCommand(root, input, { selectedTaskId = null } = {}) 
     // Direct CLI/TUI callers need a bounded diagnostic even before the screen
     // viewport wraps it. Full evidence remains available through `why` and
     // the logs; command errors stay one readable terminal row.
-    return result(wrapLine(`Error: ${error.message}`.slice(0, 500), 60), { ok: false, error: true });
+    const message = String(error?.message || error || "Command failed.").slice(0, 500);
+    // `error` is the machine-readable reason consumed by the browser's
+    // apiCommand and any other command client. It must never be a bare boolean:
+    // `new Error(true)` stringifies to "true" and hides the validation message.
+    return result(wrapLine(`Error: ${message}`, 60), { ok: false, error: message });
   }
 }
