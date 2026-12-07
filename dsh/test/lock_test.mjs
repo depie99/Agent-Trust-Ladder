@@ -40,7 +40,7 @@ function cleanup(root) {
 }
 
 function lockFileFor(root) {
-  return path.join(root, ".trust", "manager", "state.lock");
+  return path.join(root, ".trust", "manager", "dsh", "state.lock");
 }
 
 function writeLock(lockPath, payload) {
