@@ -9,8 +9,9 @@
 // never breaks tool loading. `applyHostIntegrations` returns a report of what
 // actually registered, so tests and diagnostics see the truth.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { loadUserProviders, saveUserProviders, upsertProvider, validateProviderEntry } from '../runtime/lib/userProviders.mjs';
+import { readPluginSettings } from './plugin-settings.mjs';
 
 const normalized = value => typeof value === 'string' ? value : value?.path;
 const projectRecords = new WeakMap();
@@ -28,12 +29,18 @@ export function optionalService(ctx, name) {
 // the host registry is the source of truth and ATL projects itself onto it —
 // no second registry maintained by the plugin.
 export async function resolveProject(ctx) {
+  // The plugin setting is the same authority the config page shows; without
+  // this the panel and the slash commands could open different workspaces.
+  const settings = readPluginSettings();
+  if (settings.defaultWorkspace && fs.existsSync(settings.defaultWorkspace)) return path.resolve(settings.defaultWorkspace);
   const registry = optionalService(ctx, 'workspaceRegistry');
   for (const getter of ['active', 'current', 'getActive']) {
     if (typeof registry?.[getter] === 'function') {
-      const workspace = await registry[getter]();
-      if (normalized(workspace)?.trim()) return path.resolve(normalized(workspace).trim());
-      if (typeof workspace?.root === 'string' && workspace.root.trim()) return path.resolve(workspace.root.trim());
+      try {
+        const workspace = await registry[getter]();
+        if (normalized(workspace)?.trim()) return path.resolve(normalized(workspace).trim());
+        if (typeof workspace?.root === 'string' && workspace.root.trim()) return path.resolve(workspace.root.trim());
+      } catch { /* a throwing getter falls through to the list */ }
     }
   }
   if (typeof registry?.list === 'function') {
@@ -51,13 +58,6 @@ export async function resolveProject(ctx) {
     const first = rows.find(row => normalized(row)?.trim());
     if (first) return path.resolve(normalized(first).trim());
   }
-  // Older profiles may still hold the dock's recorded project. Until that
-  // record is retired (#13), a registry with no usable row must not push
-  // commands onto an arbitrary first workspace: use the recorded path or fail.
-  try {
-    const stored = JSON.parse(fs.readFileSync(path.join(process.env.ATL_HOME || path.join(os.homedir(), '.atl'), 'workspace.json'), 'utf8')).project;
-    if (typeof stored === 'string' && stored.trim() && fs.existsSync(stored.trim())) return path.resolve(stored.trim());
-  } catch { /* no record yet */ }
   throw new Error('No ATL project is active. Add one with /atl-add (folder picker) or open a workspace first.');
 }
 
@@ -262,36 +262,59 @@ export function detectHostRelay(ctx, env = process.env) {
       try {
         const route = surface.list();
         const endpoint = typeof route?.endpoint === 'string' ? route.endpoint.trim() : '';
-        if (endpoint) return { endpoint, models: Array.isArray(route.models) ? route.models.map(model => String(model)).filter(Boolean) : [], source: 'host' };
+        if (endpoint) {
+          const key = typeof route.key === 'string' ? route.key : typeof route.apiKey === 'string' ? route.apiKey : '';
+          return { endpoint, models: Array.isArray(route.models) ? route.models.map(model => String(model)).filter(Boolean) : [], key, source: 'host' };
+        }
       } catch { /* a throwing surface falls through to env */ }
     }
   }
   const endpoint = String(env.ATL_HOST_RELAY_URL || '').trim();
   if (endpoint) {
-    return { endpoint, models: String(env.ATL_HOST_RELAY_MODELS || '').split(',').map(model => model.trim()).filter(Boolean), source: 'env' };
+    return { endpoint, models: String(env.ATL_HOST_RELAY_MODELS || '').split(',').map(model => model.trim()).filter(Boolean), key: String(env.ATL_HOST_RELAY_KEY || ''), source: 'env' };
   }
   return null;
 }
 
+// Registration writes the provider registry directly. The previous version
+// asked the CLI for `provider list --json`, a mode the manager does not
+// implement, so it could never see an existing entry.
 export async function ensureHostProvider(ctx, host, { env = process.env } = {}) {
   const relay = detectHostRelay(ctx, env);
   if (!relay) return { hostProvider: 'unavailable (no host model-routing surface and ATL_HOST_RELAY_URL is not set)' };
-  if (!env.ATL_HOST_RELAY_KEY && relay.source === 'env') return { hostProvider: 'unavailable (ATL_HOST_RELAY_URL is set but ATL_HOST_RELAY_KEY is not)' };
+  const loopback = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(relay.endpoint);
   try {
-    const project = await resolveProject(ctx);
-    const listed = await callCommand(host, project, ['provider', 'list', '--json'], ctx, { title: 'ATL provider inventory' });
-    let providers = [];
-    try { providers = JSON.parse(consoleResultText(listed, { fallback: '{}' }) || '{}').providers || []; }
-    catch { /* unparseable output is treated as an empty registry */ }
-    const existing = providers.find(provider => provider.id === 'host');
-    if (existing) return { hostProvider: existing.base_url === relay.endpoint ? 'registered' : `registered (different endpoint: ${existing.base_url || 'none'})` };
-    const args = ['provider', 'add', 'host', '--worker', 'openai-http', '--protocol', 'openai', '--base-url', relay.endpoint];
-    if (relay.models.length) args.push('--model', relay.models[0]);
-    const keyEnv = relay.source === 'env' ? 'ATL_HOST_RELAY_KEY' : (env.ATL_HOST_RELAY_KEY ? 'ATL_HOST_RELAY_KEY' : '');
-    if (!keyEnv) return { hostProvider: 'unavailable (the host model-routing surface exposes no credential ATL can store; set ATL_HOST_RELAY_KEY)' };
-    args.push('--key-env', keyEnv);
-    await callCommand(host, project, args, ctx, { title: 'ATL host provider registration' });
-    return { hostProvider: 'registered' };
+    const registry = loadUserProviders();
+    const existing = registry.providers?.host || null;
+    const sameOrigin = (() => {
+      if (!existing?.base_url) return false;
+      try { return new URL(existing.base_url).origin === new URL(relay.endpoint).origin; } catch { return false; }
+    })();
+    // Never carry a credential onto a different endpoint.
+    const key = relay.key || String(env.ATL_HOST_RELAY_KEY || '') || (sameOrigin ? existing?.api_key : '') || (loopback ? 'host-loopback' : '');
+    if (!key) return { hostProvider: 'unavailable (the host model-routing surface exposes no credential ATL can store; set ATL_HOST_RELAY_KEY)' };
+    const nextModel = relay.models[0] || existing?.model || '';
+    const nextModels = relay.models.length ? relay.models : (existing?.models || []);
+    const unchanged = existing
+      && existing.base_url === relay.endpoint
+      && existing.api_key === key
+      && existing.model === nextModel
+      && JSON.stringify(existing.models || []) === JSON.stringify(nextModels);
+    if (!unchanged) {
+      upsertProvider(registry, 'host', {
+        label: 'Host model routing',
+        worker: 'openai-http',
+        protocol: 'openai',
+        wire: 'chat-completions',
+        base_url: relay.endpoint,
+        api_key: key,
+        model: nextModel,
+        models: nextModels,
+      });
+      saveUserProviders(registry);
+    }
+    const problems = validateProviderEntry(registry.providers?.host || existing, { env });
+    return { hostProvider: problems.length ? `registered (not ready: ${problems.join('; ')})` : 'registered' };
   } catch (error) {
     return { hostProvider: `unavailable (${error.message})` };
   }
