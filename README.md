@@ -2,9 +2,46 @@
 
 Evidence-gated engineering skills and a local Control Plane for tasks, queues, agent teams, and bounded execution.
 
-Use the [complete ATL plugin](docs/getting-started.md#use-the-complete-plugin) to get the runtime, Control Plane and all skills inside Codex, ZCode, Claude Code, Cursor, DeepSeek Harness, Gemini CLI or another harness with local MCP tools. Compatible ZCode Desktop versions show the complete Control Plane in an ATL session panel; other hosts can open its bundled browser UI. ATL Connect provides bilingual setup and project opening. Build local bundles with `npm run plugins:build`; the public marketplace distribution lives at [depie99/atl-marketplace](https://github.com/depie99/atl-marketplace). The standalone installation below remains available.
+Install the complete ATL plugin — runtime, Control Plane and every ATL skill — inside DeepSeek Harness, ZCode Desktop, Claude Code, Codex, Cursor, Gemini CLI or another harness with local MCP tools. Compatible ZCode Desktop versions show the complete Control Plane in an ATL session panel; other hosts can open its bundled browser UI. ATL Connect provides bilingual setup and project opening. The public marketplace distribution lives at [depie99/atl-marketplace](https://github.com/depie99/atl-marketplace).
 
 [Documentation website](https://depie99.github.io/Agent-Trust-Ladder/) · [Getting started](docs/getting-started.md) · [Feature map](docs/guides.md) · [فارسی](README.fa.md)
+
+## Install the plugin
+
+### DeepSeek Harness
+
+Install the plugin directly from **Plugins → Add plugin**. Enter this package specification and choose **Install**:
+
+```text
+github:depie99/atl-marketplace#path:deepseek
+```
+
+DSH shows the source and version before it installs. To install from the catalog instead, enable **Custom plugin indexes** under **Plugins → Experimental plugins**, add this index source once per profile, then choose **Agent Trust Ladder → Install** in **Discover**:
+
+```text
+https://raw.githubusercontent.com/depie99/atl-marketplace/main/dsh-index.json
+```
+
+CLI-only profiles can run:
+
+```sh
+dsh plugin --profile web add "github:depie99/atl-marketplace#path:deepseek"
+```
+
+Restart or reload DeepSeek after installing or updating. The bundle adds the ATL tools, slash commands, and its plugin settings page; every optional surface ships off until you enable it. Select **ATL** in the sidebar, or open **Plugins → @depie99/atl-plugin**, enable the surfaces you want, and enter the absolute path of the project ATL should manage. Opening prepares project state and starts no workers.
+
+### ZCode Desktop and Claude Code
+
+```text
+/plugin marketplace add depie99/atl-marketplace
+/plugin install agent-trust-ladder@atl-marketplace
+```
+
+Restart the host after installing.
+
+### Codex, Cursor and Gemini CLI
+
+Install the matching directory from the marketplace (`codex/`, `cursor/`, `gemini/`) through the host's plugin flow, or build a bundle from a checkout with `npm run plugins:build`.
 
 ## Why ATL
 
@@ -26,11 +63,17 @@ follows. Every risky action runs through a trust lobby:
 Spec-kit answers "what should we build and how will we know?"; ATL answers "may this agent do it, and
 what proved it was right?".
 
+## Run ATL standalone
 
+Use this when you want the standalone Control Plane or you are developing ATL. Node.js 22+ and Git are required. Initialize the application you want ATL to manage:
 
-## Start a project
+```sh
+cd path/to/your-application
+atl init
+atl ui --port 4317
+```
 
-Use Node.js 22+ and Git. Install the runtime from a clone:
+Open the printed loopback URL. To install the runtime and the `atl` command from source:
 
 ```powershell
 git clone https://github.com/depie99/Agent-Trust-Ladder.git
@@ -39,15 +82,7 @@ npm ci
 scripts\install-atl.cmd
 ```
 
-On macOS/Linux use `sh scripts/install-atl.sh`. Open a new terminal, then initialize the application you want ATL to manage:
-
-```sh
-cd path/to/your-application
-atl init
-atl ui --port 4317
-```
-
-Open the printed loopback URL. Install skills separately with `npx skills add depie99/Agent-Trust-Ladder --all`, restart your agent, and invoke `$atl` with the problem.
+On macOS/Linux use `sh scripts/install-atl.sh`. Install skills separately with `npx skills add depie99/Agent-Trust-Ladder --all`, restart your agent, and invoke `$atl` with the problem.
 
 ### Keep installed skills in sync
 
