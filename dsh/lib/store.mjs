@@ -618,7 +618,16 @@ export function buildSnapshot(options) {
         total: EVIDENCE_QUESTIONS.length,
       });
     }
-    trustTab = { itemId: itemId, ladder: ladder, whyNot: whyNot, receipts: receiptRows };
+    // The ladder is workspace-level (earned autonomy persists across sessions);
+    // the receipt is only "this session's" when this session selected it.
+    var selection = sessionId === undefined || sessionId === null ? null : selectionFrom(events, sessionId);
+    trustTab = {
+      itemId: itemId,
+      ladder: ladder,
+      whyNot: whyNot,
+      receipts: receiptRows,
+      selectedBySession: selection === itemId,
+    };
   }
 
   var jobs = [];

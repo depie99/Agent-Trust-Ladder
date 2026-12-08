@@ -182,7 +182,8 @@ test('the Trust tab gates receipt actions and names the recheck honestly', () =>
   // show the empty state and no controls, and must not turn a bare L0 verdict
   // (itemId null) into a phantom "null · 0 of 5" receipt row.
   assert.ok(clientSource.includes('const canAct = Boolean(itemId)'), 'one guard derives from the selected receipt');
-  assert.ok(clientSource.includes("canAct ? h('div', { 'data-atl': 'trust-block' }"), 'the receipt block only renders with a receipt');
+  assert.ok(clientSource.includes("canAct && selectedBySession ? h('div', { 'data-atl': 'trust-block' }"), 'the receipt block only renders for a receipt this session selected');
+  assert.ok(clientSource.includes("'No receipt selected in this session'"), 'a receipt from another session is named as such, not shown as this session receipt');
   assert.ok(clientSource.includes("'data-atl': 'open-receipt-button'"), 'the receipt control lives inside that block');
   assert.ok(!clientSource.includes("'trust-empty'"), 'no placeholder copy stands in for a missing receipt');
   assert.ok(clientSource.includes('verdict && verdict.itemId ? [{ itemId'), 'a bare L0 verdict cannot become a receipt row');

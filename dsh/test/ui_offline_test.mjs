@@ -18,7 +18,7 @@ esbuild.buildSync({
 });
 
 const browser = await chromium.launch({ headless: true });
-const scenarios = ['verified', 'stale', 'blocked', 'empty', 'unhealthy'];
+const scenarios = ['verified', 'stale', 'blocked', 'other-session', 'empty', 'unhealthy'];
 let failed = 0;
 for (const scenario of scenarios) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });

@@ -43,6 +43,15 @@ const EVIDENCE_QUESTIONS = [
   'Objective achieved?',
 ];
 
+/** The ledger keys for those five questions, same order (ledger.mjs). */
+const EVIDENCE_KEYS = [
+  'what-changed',
+  'why',
+  'what-could-break',
+  'downstream-impact',
+  'objective-achieved',
+];
+
 /** Rung names L0-L5: the enforced ladder. Higher labels stay out of the UI. */
 const RUNG_NAMES = [
   'Assist',
@@ -206,11 +215,13 @@ async function postAction(body) {
       credentials: 'same-origin',
       body: JSON.stringify(body),
     });
-    if (!response.ok) return null;
     // NOTE: never name this `body`: the fetch options above read the parameter
     // of the same name, and a block-scoped redeclaration puts it in the TDZ, so
     // the request throws before it is sent (an earlier version did exactly that).
-    const result = await response.json();
+    // A refused action still carries { error }, which the evidence form shows
+    // verbatim instead of a generic failure.
+    const result = await response.json().catch(() => null);
+    if (!response.ok) return result;
     // Fetch the resulting snapshot immediately (twice: the job's own first
     // progress tick may land after this response) so the strip/toggle reacts
     // without waiting a full poll interval.
@@ -1079,6 +1090,89 @@ function commandView(ctx, commandName, openTrust) {
 /* ------------------------------------------------------------------------- */
 
 /** The Trust tab body: ladder, why-not, receipts (R24). */
+/**
+ * The front door: write the five proofs from the tab itself. The first save
+ * creates the item, which is what arms the gate; a complete set runs the check
+ * immediately so the receipt appears without a second trip.
+ * @param {object} props - itemId, questions, sessionId, onDone.
+ * @returns {object} the form element.
+ */
+function EvidenceForm({ itemId, questions, sessionId, onDone }) {
+  const existing = Array.isArray(questions) ? questions : [];
+  const [item, setItem] = useState(itemId || '');
+  const [rows, setRows] = useState(() => EVIDENCE_KEYS.map((key, index) => {
+    const question = existing[index];
+    const fact = question && Array.isArray(question.facts) && question.facts[0] ? shortFact(question.facts[0]) : '';
+    return {
+      key: key,
+      answer: question && typeof question.answer === 'string' ? question.answer : '',
+      artifact: fact,
+    };
+  }));
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const update = (index, patch) => setRows((old) => old.map((row, i) => (i === index ? Object.assign({}, row, patch) : row)));
+  const save = async () => {
+    const name = item.trim();
+    if (!name) { setNote('Name the item first, for example T-001.'); return; }
+    const answers = rows.filter((row) => row.answer.trim()).map((row) => {
+      const out = { question: row.key, answer: row.answer.trim() };
+      if (row.artifact.trim()) out.artifact = row.artifact.trim();
+      return out;
+    });
+    if (answers.length === 0) { setNote('Write at least one answer.'); return; }
+    setBusy(true);
+    setNote('');
+    const result = await postAction({ action: 'record-evidence', itemId: name, answers: answers, sessionId: sessionId || null });
+    if (!result || result.error) {
+      setBusy(false);
+      setNote(result && result.error ? String(result.error) : 'Could not record the evidence.');
+      return;
+    }
+    if (result.complete) {
+      setNote('Saved. Running the check\u2026');
+      await postAction({ action: 'recheck', itemId: name, sessionId: sessionId || null });
+      setBusy(false);
+      if (onDone) onDone();
+      return;
+    }
+    setBusy(false);
+    setNote('Saved ' + answers.length + ' proof' + (answers.length === 1 ? '' : 's') + '; ' + (EVIDENCE_KEYS.length - answers.length) + ' to go.');
+  };
+  return h('div', { 'data-atl': 'evidence-form' },
+    h('div', { 'data-atl': 'evidence-form-head' },
+      h('div', { 'data-atl': 'trust-section-title' }, 'Record evidence'),
+      h('span', { 'data-atl': 'evidence-form-note', role: 'status' }, note)),
+    h('label', { 'data-atl': 'evidence-field' },
+      h('span', { 'data-atl': 'evidence-field-label' }, 'Item'),
+      h('input', {
+        value: item,
+        placeholder: 'T-001',
+        'aria-label': 'Item id',
+        onChange: (event) => setItem(event.target.value),
+      })),
+    ...rows.map((row, index) => h('div', { key: row.key, 'data-atl': 'evidence-field', 'data-key': row.key },
+      h('span', { 'data-atl': 'evidence-field-label' }, EVIDENCE_QUESTIONS[index]),
+      h('textarea', {
+        rows: 2,
+        value: row.answer,
+        placeholder: 'What actually happened, in one or two sentences.',
+        'aria-label': EVIDENCE_QUESTIONS[index],
+        onChange: (event) => update(index, { answer: event.target.value }),
+      }),
+      h('input', {
+        value: row.artifact,
+        placeholder: 'evidence/' + row.key + '.md (optional)',
+        'aria-label': 'Artifact for ' + EVIDENCE_QUESTIONS[index],
+        onChange: (event) => update(index, { artifact: event.target.value }),
+      }))),
+    h('div', { 'data-atl': 'evidence-form-actions' },
+      h('button', { type: 'button', 'data-atl': 'evidence-save', 'data-emphasis': 'primary', disabled: busy, onClick: () => { void save(); } },
+        busy ? 'Saving\u2026' : 'Save & run check'),
+      onDone ? h('button', { type: 'button', 'data-atl': 'evidence-cancel', onClick: onDone }, 'Cancel') : null),
+  );
+}
+
 function TrustTabBody(props) {
   const snapshot = useSnapshot(props.sessionId);
   const info = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
@@ -1087,10 +1181,14 @@ function TrustTabBody(props) {
   const [allRungs, setAllRungs] = useState(false);
   const [openRow, setOpenRow] = useState(null);
   const [receiptText, setReceiptText] = useState('');
+  const [recording, setRecording] = useState(false);
   if (!snapshot) return null;
   const verdict = verdictOf(snapshot);
   const rung = rungOf(snapshot);
   const trust = snapshot.trustTab && typeof snapshot.trustTab === 'object' ? snapshot.trustTab : null;
+  // The ladder is the workspace's earned autonomy; a receipt is "this
+  // session's" only when this session selected it (recorded or /trust).
+  const selectedBySession = !trust || trust.selectedBySession !== false;
   const questions = questionsOf(snapshot);
   const ladder = trust && Array.isArray(trust.ladder) && trust.ladder.length > 0
     ? trust.ladder
@@ -1101,6 +1199,9 @@ function TrustTabBody(props) {
   // nothing to re-run or open, so the tab shows an empty state instead of two
   // controls that can only fail.
   const canAct = Boolean(itemId);
+  // No item means no gate and no receipt: the form is the only useful thing on
+  // the tab, so it opens itself. With an item it stays behind the header button.
+  const showForm = recording || !canAct;
   const running = recheckRunning(snapshot);
   const status = verdict ? String(verdict.status) : 'missing';
   const missing = questions.filter((q) => q && q.status === 'missing');
@@ -1151,12 +1252,20 @@ function TrustTabBody(props) {
     h('div', { 'data-atl': 'trust-head' },
       h('div', null,
         h('div', { 'data-atl': 'trust-title' }, 'Trust'),
-        h('div', { 'data-atl': 'trust-sub' }, 'Feedback loop \u00B7 this session')),
-      canAct
-        ? h('button', {
-            type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
-          }, running ? 'Re-verifying\u2026' : 'Re-verify evidence')
-        : null,
+        h('div', { 'data-atl': 'trust-sub' }, 'Feedback loop \u00B7 this workspace')),
+      h('div', { 'data-atl': 'trust-actions' },
+        canAct
+          ? h('button', {
+              type: 'button', 'data-atl': 'evidence-open', 'data-emphasis': 'ghost',
+              onClick: () => setRecording((value) => !value),
+            }, recording ? 'Hide form' : 'Record evidence')
+          : null,
+        canAct && selectedBySession
+          ? h('button', {
+              type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
+            }, running ? 'Re-verifying\u2026' : 'Re-verify evidence')
+          : null,
+      ),
     ),
     h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-statement' }, statement),
@@ -1177,13 +1286,26 @@ function TrustTabBody(props) {
       ),
       reason ? h('div', { 'data-atl': 'trust-why' }, reason) : null,
     ),
-    canAct ? h('div', { 'data-atl': 'trust-block' },
+    showForm
+      ? h(EvidenceForm, {
+          itemId: selectedBySession ? itemId : '',
+          questions: selectedBySession ? questions : [],
+          sessionId: props.sessionId,
+          onDone: canAct ? () => setRecording(false) : undefined,
+        })
+      : null,
+    canAct && !selectedBySession ? h('div', { 'data-atl': 'trust-block' },
+      h('div', { 'data-atl': 'trust-section-title' }, 'No receipt selected in this session'),
+      h('p', { 'data-atl': 'receipt-empty' }, 'The ladder is the workspace\u2019s. Pick a receipt below to work on it here, or record evidence.'),
+    ) : null,
+    canAct && selectedBySession ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-head' },
-        h('div', { 'data-atl': 'trust-section-title' }, 'Receipt ' + itemId),
+        h('div', { 'data-atl': 'trust-section-title' }, (selectedBySession ? 'Receipt ' : 'Latest receipt \u00B7 ') + itemId),
         h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'ghost', onClick: openReceipt }, receiptText ? 'Hide' : 'Receipt'),
       ),
       h(React.Fragment, null,
             h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
+            selectedBySession ? null : h('div', { 'data-atl': 'receipt-note' }, 'Not selected in this session. /trust ' + itemId + ' pins it here.'),
             ...questions.map((question, index) => {
         const state = proofState(question);
         const missingIndex = questions.findIndex((q) => q && q.status === 'missing');
@@ -1229,7 +1351,13 @@ function TrustTabBody(props) {
         const meta = passed >= total
           ? [rungLabel, age !== null ? age + 'd ago' : ''].filter(Boolean).join(' \u00B7 ')
           : passed + ' of ' + total;
-        return h('div', { key: 'receipt-' + index, 'data-atl': 'receipt-row' },
+        return h('button', {
+          key: 'receipt-' + index,
+          type: 'button',
+          'data-atl': 'receipt-row',
+          title: 'Work on ' + fullId + ' in this session',
+          onClick: () => { void postAction({ action: 'select-item', itemId: fullId, sessionId: props.sessionId || null }); },
+        },
           h('span', { 'data-atl': 'receipt-id', title: fullId }, shortId),
           h('span', { 'data-atl': 'receipt-dots' }, ...Array.from({ length: total }, (_, i) => h('span', { key: i, 'data-atl': 'receipt-dot', 'data-on': i < passed ? '1' : '0' }))),
           h('span', { 'data-atl': 'receipt-meta' }, meta),

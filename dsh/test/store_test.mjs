@@ -381,3 +381,16 @@ test("command formatting keeps the exact product strings and the cap that bound 
     cleanup(root);
   }
 });
+
+test("a receipt is this session's only when this session selected it", function () {
+  const state = { items: { "T-002": record({ ts: NOW }) } };
+  const events = [{ type: "select", item: "T-002", ts: NOW, payload: { session: "s1" } }];
+  const mine = buildSnapshot({ state: state, events: events, now: NOW, sessionId: "s1", healthy: true });
+  const other = buildSnapshot({ state: state, events: events, now: NOW, sessionId: "s2", healthy: true });
+  const sessionless = buildSnapshot({ state: state, events: events, now: NOW, sessionId: null, healthy: true });
+  assert.equal(mine.trustTab.itemId, "T-002");
+  assert.equal(mine.trustTab.selectedBySession, true);
+  assert.equal(other.trustTab.itemId, "T-002", "the workspace's latest receipt is still shown");
+  assert.equal(other.trustTab.selectedBySession, false, "but it is not this session's");
+  assert.equal(sessionless.trustTab.selectedBySession, false);
+});

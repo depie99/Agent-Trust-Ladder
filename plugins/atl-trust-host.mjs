@@ -28,8 +28,10 @@ import {
   recordSelection,
   recordToggle,
   recordToast,
+  runRecheck,
   startRecheck,
 } from "../dsh/lib/engine.mjs";
+import { EVIDENCE_QUESTIONS } from "../dsh/lib/ledger.mjs";
 import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
 import fs from "node:fs";
@@ -195,14 +197,83 @@ function makeLogger() {
   };
 }
 
-function workspaceRootOf(ctx) {
+// Evidence intake: the one write the plugin itself owns. The five questions are
+// fixed by the ledger; every answer must be non-empty, and a missing artifact
+// is allowed only when the proof is a statement with no file behind it.
+function normalizeAnswers(answers) {
+  const rows = Array.isArray(answers) ? answers : [];
+  const normalized = [];
+  for (const row of rows) {
+    const question = row && typeof row.question === "string" ? row.question : "";
+    const answer = row && typeof row.answer === "string" ? row.answer.trim() : "";
+    if (!EVIDENCE_QUESTIONS.includes(question)) {
+      throw new Error("Unknown evidence question: " + JSON.stringify(question));
+    }
+    if (!answer) throw new Error("An empty answer is not evidence: " + question);
+    const artifact = row && typeof row.artifact === "string" && row.artifact.trim().length > 0
+      ? row.artifact.trim()
+      : null;
+    normalized.push({ question: question, answer: answer, artifact: artifact });
+  }
+  if (normalized.length === 0) throw new Error("at least one answer is required");
+  return normalized;
+}
+
+async function recordAnswers(rootPath, config, itemId, answers) {
+  const ledger = openSessionLedger({ root: rootPath, config: config });
+  const rows = normalizeAnswers(answers);
+  const recorded = [];
+  for (const row of rows) {
+    await ledger.recordEvidence({
+      item: itemId,
+      question: row.question,
+      answer: row.answer,
+      artifact: row.artifact,
+    });
+    recorded.push(row.question);
+  }
+  return recorded;
+}
+
+let rootAccessErrorLogged = false;
+
+function logRootAccessError(error) {
+  if (rootAccessErrorLogged) return;
+  rootAccessErrorLogged = true;
   try {
-    const registry = ctx && (ctx.workspaceRegistry || (ctx.reflect && typeof ctx.reflect.get === 'function' ? ctx.reflect.get('workspaceRegistry') : null));
-    if (!registry) return '';
-    const rows = typeof registry.list === 'function' ? registry.list() : (Array.isArray(registry.workspaces) ? registry.workspaces : []);
+    console.warn("[atl-trust] workspace registry unavailable: " + errorMessage(error));
+  } catch (ignore) {
+    // logging must never break the plugin
+  }
+}
+
+// Resolve the project root from the host workspace registry without touching
+// the guarded context property. On a live Cordis host (0.2.3-alpha.4) reading
+// a service that is not in `inject` throws synchronously, so a
+// `ctx.workspaceRegistry || ...` fallback never reaches the reflector; #139
+// fixed the same read in the panel. `reflect.get(name, false)` is the
+// non-throwing door and keeps the service optional, so a host without a
+// registry still gets the tool-only behaviour instead of a hard dependency.
+function workspaceRootOf(ctx, onError, requireStarted) {
+  if (!ctx) return "";
+  let registry = null;
+  try {
+    registry = typeof ctx.reflect?.get === "function"
+      ? ctx.reflect.get("workspaceRegistry", requireStarted === true)
+      : ctx.workspaceRegistry;
+  } catch (error) {
+    onError(error);
+    return "";
+  }
+  if (!registry) return "";
+  try {
+    const rows = typeof registry.list === "function" ? registry.list() : (Array.isArray(registry.workspaces) ? registry.workspaces : []);
     const row = rows.find((item) => item && (item.active === true || item.selected === true)) || rows[0];
-    return row && typeof row.path === 'string' ? row.path : '';
-  } catch { return ''; }
+    return row && typeof row.path === "string" ? row.path : "";
+  } catch (error) {
+    onError(error);
+    return "";
+  }
 }
 
 let activationSeed = null;
@@ -215,14 +286,33 @@ export function apply(ctx, rawConfig) {
     const config = normalizeConfig(rawConfig);
     const previewRoots = readPreviewRoots();
     const root = function () {
-      return config.root && config.root.length > 0 ? config.root : workspaceRootOf(ctx);
+      return config.root && config.root.length > 0 ? config.root : workspaceRootOf(ctx, logRootAccessError);
     };
-    const initialRoot = root();
+    // Activation asks only for a started service: before init finishes the
+    // registry is provided but not usable, and that is not an error to report.
+    const initialRoot = config.root.length > 0 ? config.root : workspaceRootOf(ctx, logRootAccessError, true);
     // Activation owns the one write; the snapshot route only waits for it.
     activationSeed = initialRoot ? ensureSessionLedger(initialRoot, config) : null;
+    // The workspace service is provided before its async init finishes, so a
+    // plugin that activates early sees a registry that is "not started yet".
+    // Wait for the service to become active, then seed once. Deferring keeps
+    // the write in activation instead of turning the first GET into a write,
+    // and a fresh workspace is no longer left without a ledger.
+    if (!initialRoot && typeof ctx.inject === "function") {
+      try {
+        ctx.inject(["workspaceRegistry"], function (scoped) {
+          if (activationSeed) return;
+          const resolved = workspaceRootOf(scoped, logRootAccessError);
+          if (resolved) activationSeed = ensureSessionLedger(resolved, config);
+        });
+      } catch (error) {
+        logOnce("workspace activation", error);
+      }
+    }
     registerGate(ctx, config, root, logOnce);
     registerRoutes(ctx, config, root, logOnce, previewRoots);
     registerCommands(ctx, config, root, logOnce);
+    registerTools(ctx, config, root, logOnce);
   } catch (error) {
     logOnce("apply", error);
   }
@@ -354,6 +444,28 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots) {
       if (!itemId) return json({ error: "No receipt to recheck." }, 400);
       const started = startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, root()) });
       return json({ jobId: started.jobId, itemId: itemId, label: started.label });
+    }
+    if (action === "record-evidence") {
+      if (!root()) return json({ error: "No active workspace." }, 400);
+      const itemId = typeof body.itemId === "string" ? body.itemId.trim() : "";
+      if (!itemId) return json({ error: "itemId is required." }, 400);
+      let recorded = [];
+      try {
+        recorded = await recordAnswers(root(), config, itemId, body.answers);
+      } catch (error) {
+        return json({ error: errorMessage(error) }, 400);
+      }
+      // The session that recorded the proofs owns the selection, so its tab
+      // says "Receipt T-001" while other sessions honestly see the workspace's
+      // latest receipt.
+      if (sessionId) {
+        try { await recordSelection({ root: root(), itemId: itemId, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
+      }
+      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      const complete = EVIDENCE_QUESTIONS.every(function (key) {
+        return snapshot.questions.some(function (row) { return row && row.key === key && row.status === "ok"; });
+      });
+      return json({ ok: true, itemId: itemId, recorded: recorded, complete: complete });
     }
     if (action === "select-item") {
       const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : null;
@@ -507,6 +619,119 @@ function registerCommands(ctx, config, root, logOnce) {
         logOnce("command gates", error);
         return { kind: "error", text: "ATL gates are unavailable: " + errorMessage(error) };
       }
+    },
+  });
+}
+
+// ---- Evidence intake tools -------------------------------------------------
+// The plugin used to be a viewer: receipts came only from the conformance
+// seeder because no surface could write an answer. These two tools are the
+// producer. `atl_trust_record` writes the five proofs (the first write creates
+// the item, which is what arms the gate); `atl_trust_verify` runs the project's
+// own check and returns the rung it earned. No seed, no fake data.
+function registerTools(ctx, config, root, logOnce) {
+  const tools = ctx && ctx.tools;
+  if (!tools || typeof tools.register !== "function") return;
+  const register = function (definition) {
+    try {
+      tools.register(definition);
+    } catch (error) {
+      logOnce("tool " + definition.name, error);
+    }
+  };
+  const output = {
+    schema: { type: "object", additionalProperties: true },
+    render: function (_args, value) { return [{ type: "text", text: JSON.stringify(value) }]; },
+  };
+
+  register({
+    name: "atl_trust_record",
+    description:
+      "Record ATL trust proofs for an item. Each answer must describe what actually happened; "
+      + "`artifact` is a real path to the evidence (diff, note, check, scope) relative to the workspace root. "
+      + "The first proof creates the item and arms the gate. Recording does not raise the rung by itself: "
+      + "call atl_trust_verify to run the project's check and sit the ladder.",
+    parameters: {
+      type: "object",
+      properties: {
+        item: { type: "string", description: "Item/task id, for example T-002." },
+        answers: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              question: { type: "string", enum: EVIDENCE_QUESTIONS.slice() },
+              answer: { type: "string", description: "What actually happened, in one or two sentences." },
+              artifact: { type: "string", description: "Path to the proof artifact, relative to the workspace root." },
+            },
+            required: ["question", "answer"],
+          },
+        },
+      },
+      required: ["item", "answers"],
+    },
+    output: output,
+    execute: async function (args) {
+      if (!root()) throw new Error("No active workspace.");
+      const item = args && typeof args.item === "string" ? args.item.trim() : "";
+      if (!item) throw new Error("item is required.");
+      const recorded = await recordAnswers(root(), config, item, args && args.answers);
+      const snapshot = await computeSnapshot({ root: root(), sessionId: null, config: config });
+      const complete = EVIDENCE_QUESTIONS.every(function (key) {
+        return snapshot.questions.some(function (row) { return row && row.key === key && row.status === "ok"; });
+      });
+      return {
+        item: item,
+        recorded: recorded,
+        complete: complete,
+        rung: snapshot.rung ? snapshot.rung.label : null,
+        next: complete
+          ? "call atl_trust_verify to run the check and sit the ladder"
+          : "record the remaining proofs, then call atl_trust_verify",
+      };
+    },
+  });
+
+  register({
+    name: "atl_trust_verify",
+    description:
+      "Run the ATL evidence check for an item: the project's configured verifyCommand (or an evidence-only "
+      + "freshness check when none is set), bind the answers to the current tree, and return the rung earned.",
+    // The project's own check can be a full test suite; give it the same ceiling
+    // the recheck verifier has instead of the default tool timeout.
+    timeoutMs: 600000,
+    parameters: {
+      type: "object",
+      properties: {
+        item: { type: "string", description: "Item/task id; defaults to the newest receipt." },
+      },
+    },
+    output: output,
+    execute: async function (args) {
+      if (!root()) throw new Error("No active workspace.");
+      let item = args && typeof args.item === "string" ? args.item.trim() : "";
+      if (!item) {
+        const current = await computeSnapshot({ root: root(), sessionId: null, config: config });
+        item = current.verdict && current.verdict.itemId ? String(current.verdict.itemId) : "";
+      }
+      if (!item) throw new Error("No receipt to verify; record at least one proof first.");
+      const verdict = await runRecheck(item, {
+        root: root(),
+        sessionId: null,
+        config: config,
+        ctx: ctx,
+        verify: makeVerifier(config, root()),
+      });
+      const snapshot = await computeSnapshot({ root: root(), sessionId: null, config: config });
+      return {
+        item: item,
+        ok: Boolean(verdict && verdict.ok),
+        detail: verdict && verdict.detail ? String(verdict.detail) : null,
+        passed: verdict && Number.isFinite(verdict.passed) ? verdict.passed : 0,
+        total: verdict && Number.isFinite(verdict.total) ? verdict.total : EVIDENCE_QUESTIONS.length,
+        rung: snapshot.rung ? snapshot.rung.label : null,
+        verdict: snapshot.verdict,
+      };
     },
   });
 }

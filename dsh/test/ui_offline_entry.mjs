@@ -34,6 +34,13 @@ if (scenario === 'blocked') {
   base.gates = [{ kind: 'gate', itemId: 'T-2', ts: 1, title: 'edit src/x', why: 'missing evidence', missing: ['Why?'] }];
   base.sessionMarker = { pendingGate: true, idle: false };
 }
+if (scenario === 'other-session') {
+  base.trustTab = {
+    ...base.trustTab,
+    selectedBySession: false,
+    receipts: [{ itemId: 'T-1', ok: true, passed: 5, total: 5, updatedAt: Date.now(), rung: '3' }],
+  };
+}
 if (scenario === 'empty') { base.verdict = null; base.gates = []; base.trustTab = null; }
 const snapshot = scenario === 'unhealthy' ? { healthy: false, version: 1 } : base;
 
@@ -62,6 +69,11 @@ apply(ctx);
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mount = (id, Component, props) => { const node = document.createElement('div'); node.id = id; document.body.appendChild(node); createRoot(node).render(h(Component, props)); };
+const setValue = (element, value, prototype) => {
+  const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
+  setter.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+};
 
 (async () => {
   try {
@@ -111,9 +123,28 @@ const mount = (id, Component, props) => { const node = document.createElement('d
         check('six-rung label', document.body.textContent.includes('Show all 6 rungs'));
         check('re-verify gated on a receipt', document.querySelectorAll('[data-atl="recheck-button"]').length === 1);
         check('re-verify label', document.body.textContent.includes('Re-verify evidence'));
+      } else if (scenario === 'other-session') {
+        check('other session · no receipt detail', document.body.textContent.includes('No receipt selected in this session'));
+        check('other session · no re-verify without a selection', document.querySelectorAll('[data-atl="recheck-button"]').length === 0);
+        check('other session · receipts stay selectable', document.querySelectorAll('[data-atl="receipt-row"]').length === 1);
       } else {
         check('no re-verify without a receipt', document.querySelectorAll('[data-atl="recheck-button"]').length === 0);
         check('no receipt action without a receipt', document.querySelectorAll('[data-atl="open-receipt-button"]').length === 0);
+        if (scenario === 'empty') {
+          check('empty · evidence form renders', document.querySelectorAll('[data-atl="evidence-form"]').length === 1);
+          check('empty · five answer fields', document.querySelectorAll('[data-atl="evidence-field"][data-key]').length === 5);
+          const itemInput = document.querySelector('[data-atl="evidence-field"] input[aria-label="Item id"]');
+          const answer = document.querySelector('textarea[aria-label="What changed?"]');
+          const save = document.querySelector('[data-atl="evidence-save"]');
+          check('empty · save button', !!save);
+          if (itemInput && answer && save) {
+            setValue(itemInput, 'T-777', window.HTMLInputElement.prototype);
+            setValue(answer, 'Added the field.', window.HTMLTextAreaElement.prototype);
+            save.click();
+            await wait(150);
+          }
+          check('empty · save posts the answers', posts.some((post) => post.action === 'record-evidence' && post.itemId === 'T-777' && Array.isArray(post.answers) && post.answers.length === 1), JSON.stringify(posts));
+        }
       }
     }
     const dock = slots.find((s) => s.name === 'conversation.input.dock');
