@@ -276,8 +276,6 @@ function workspaceRootOf(ctx, onError, requireStarted) {
   }
 }
 
-let activationSeed = null;
-
 export function apply(ctx, rawConfig) {
   const logOnce = makeLogger();
   // A bundle must never take the host down: anything that throws here is logged
@@ -292,7 +290,10 @@ export function apply(ctx, rawConfig) {
     // registry is provided but not usable, and that is not an error to report.
     const initialRoot = config.root.length > 0 ? config.root : workspaceRootOf(ctx, logRootAccessError, true);
     // Activation owns the one write; the snapshot route only waits for it.
-    activationSeed = initialRoot ? ensureSessionLedger(initialRoot, config) : null;
+    // The seed is per apply(): a second workspace (or a second instance in one
+    // process) must seed its own ledger instead of inheriting the first one's
+    // promise and silently skipping its write.
+    const seed = { pending: initialRoot ? ensureSessionLedger(initialRoot, config) : null };
     // The workspace service is provided before its async init finishes, so a
     // plugin that activates early sees a registry that is "not started yet".
     // Wait for the service to become active, then seed once. Deferring keeps
@@ -301,16 +302,16 @@ export function apply(ctx, rawConfig) {
     if (!initialRoot && typeof ctx.inject === "function") {
       try {
         ctx.inject(["workspaceRegistry"], function (scoped) {
-          if (activationSeed) return;
+          if (seed.pending) return;
           const resolved = workspaceRootOf(scoped, logRootAccessError);
-          if (resolved) activationSeed = ensureSessionLedger(resolved, config);
+          if (resolved) seed.pending = ensureSessionLedger(resolved, config);
         });
       } catch (error) {
         logOnce("workspace activation", error);
       }
     }
     registerGate(ctx, config, root, logOnce);
-    registerRoutes(ctx, config, root, logOnce, previewRoots);
+    registerRoutes(ctx, config, root, logOnce, previewRoots, seed);
     registerCommands(ctx, config, root, logOnce);
     registerTools(ctx, config, root, logOnce);
   } catch (error) {
@@ -385,7 +386,7 @@ function readPreviewRoots() {
   }
 }
 
-function registerRoutes(ctx, config, root, logOnce, previewRoots) {
+function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
   const connection = ctx && ctx.connection;
   const fetch = connection && connection.fetch;
   if (!fetch || typeof fetch.register !== "function") {
@@ -421,7 +422,7 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots) {
     const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
     const activeRoot = previewRoot || root();
     if (!activeRoot) return json({ healthy: false, version: 1, error: "No active workspace." }, 200);
-    if (activationSeed) { try { await activationSeed; } catch { /* the read stays fail-quiet */ } }
+    if (seed && seed.pending) { try { await seed.pending; } catch { /* the read stays fail-quiet */ } }
     const computed = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
     const snapshot = previewRoots ? Object.assign({}, computed, {
       preview: { options: Object.keys(previewRoots), current: preview || Object.keys(previewRoots)[0] },

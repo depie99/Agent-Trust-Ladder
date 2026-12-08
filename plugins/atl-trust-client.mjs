@@ -1300,12 +1300,11 @@ function TrustTabBody(props) {
     ) : null,
     canAct && selectedBySession ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-head' },
-        h('div', { 'data-atl': 'trust-section-title' }, (selectedBySession ? 'Receipt ' : 'Latest receipt \u00B7 ') + itemId),
+        h('div', { 'data-atl': 'trust-section-title' }, 'Receipt ' + itemId),
         h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'ghost', onClick: openReceipt }, receiptText ? 'Hide' : 'Receipt'),
       ),
       h(React.Fragment, null,
             h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
-            selectedBySession ? null : h('div', { 'data-atl': 'receipt-note' }, 'Not selected in this session. /trust ' + itemId + ' pins it here.'),
             ...questions.map((question, index) => {
         const state = proofState(question);
         const missingIndex = questions.findIndex((q) => q && q.status === 'missing');

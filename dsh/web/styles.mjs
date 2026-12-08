@@ -972,7 +972,6 @@ export const ATL_CSS = `
 [data-atl="trust-section-head"] { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 [data-atl="trust-section-title"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--tx); }
 [data-atl="receipt-meta"] { margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--cp); }
-[data-atl="receipt-note"] { margin: -4px 0 8px; font-size: 11.5px; color: var(--dsw-alias-label-tertiary); }
 [data-atl="receipt-item"] { border-top: 1px solid var(--bd); }
 [data-atl="receipt-item"] [data-atl="evidence-row"] {
   display: grid;

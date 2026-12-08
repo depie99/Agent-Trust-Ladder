@@ -257,8 +257,11 @@ test("update accepts a replacement state object from the mutator", async () => {
 test("concurrent processes never lose a write (CAS + cross-process lock)", async () => {
   const root = mkTmp();
   try {
-    const workers = 3;
-    const rounds = 4;
+    // 4 x 5 keeps real contention on the lock for longer than the CI budget that
+    // once refused writers (run 47995133964). The child retries StateError by
+    // name, which only works while the class keeps its name.
+    const workers = 4;
+    const rounds = 5;
     const children = [];
     for (let i = 0; i < workers; i += 1) {
       children.push(child(INCREMENT_SCRIPT, { ATL_ROOT: root, ATL_ROUNDS: String(rounds) }));

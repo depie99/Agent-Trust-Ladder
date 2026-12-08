@@ -255,8 +255,22 @@ function recheckState(events) {
   };
 }
 
-function toastFor(events, nowMs) {
-  var note = lastEventOfType(events, "toast");
+function toastFor(events, nowMs, sessionId) {
+  // A written toast belongs to the session that wrote it: a session-bound read
+  // sees only its own, and a sessionless read (the unbound tab) sees the latest
+  // one, mirroring selectionFrom's fallback. Without this, /trust in one session
+  // painted the toast into every open session.
+  var reader = typeof sessionId === "string" && sessionId.length > 0 ? sessionId : null;
+  var note = null;
+  for (var i = events.length - 1; i >= 0; i -= 1) {
+    var candidate = events[i];
+    if (!candidate || candidate.type !== "toast") continue;
+    var candidatePayload = candidate.payload && typeof candidate.payload === "object" ? candidate.payload : {};
+    var writer = typeof candidatePayload.session === "string" && candidatePayload.session.length > 0 ? candidatePayload.session : null;
+    if (reader !== null && writer !== reader) continue;
+    note = candidate;
+    break;
+  }
   if (note) {
     var noteTs = Number(note.ts);
     var notePayload = note.payload && typeof note.payload === "object" ? note.payload : {};
@@ -566,8 +580,11 @@ export function buildSnapshot(options) {
       if (drift === 0 && lapsed === 0) addWhy("stale", "Stale: " + stale.length + " answers must be re-recorded");
     }
     var blocked = stale.length + missing.length + failedKeys.length;
-    if (blocked === 0 && rung.level < 7) {
-      // Nothing is missing: the next rung is held by a cap, not by evidence.
+    var topLevel = policy.LEVELS.length - 1;
+    if (blocked === 0 && rung.level < topLevel) {
+      // Nothing is missing and a higher rung exists: it is held by a cap, not
+      // by evidence. At the top rung there is no next rung to hold, so the tab
+      // must not claim a cap is blocking one.
       addWhy("held", rung.cap === "class"
         ? "Held: the " + String(rung.taskClass) + " task-class ceiling is " + rung.label
         : "Held: " + String(rung.cap) + " cap at " + rung.label);
@@ -646,7 +663,7 @@ export function buildSnapshot(options) {
     receipt: record ? { itemId: itemId, href: "/api/atl/trust/receipt?item=" + encodeURIComponent(itemId) } : null,
     sessionMarker: { pendingGate: gates.some(function (gate) { return gate.kind === "gate"; }), idle: !recheck && !gates.some(function (gate) { return gate.kind === "gate"; }) },
     jobs: jobs,
-    toast: toastFor(events, nowMs),
+    toast: toastFor(events, nowMs, sessionId),
     trustTab: trustTab,
     config: { surfaces: resolved.surfaces, anyStretchEnabled: resolved.anyStretchEnabled },
   };

@@ -394,3 +394,50 @@ test("a receipt is this session's only when this session selected it", function 
   assert.equal(other.trustTab.selectedBySession, false, "but it is not this session's");
   assert.equal(sessionless.trustTab.selectedBySession, false);
 });
+
+test("a written toast stays in the session that wrote it", function () {
+  const state = { items: { "T-002": record({ ts: NOW }) } };
+  const events = [{
+    type: "toast",
+    item: null,
+    ts: NOW,
+    payload: { text: "ATL trust - rung L3", tone: "success", session: "s1" },
+  }];
+  const mine = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: "s1", healthy: true });
+  const other = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: "s2", healthy: true });
+  const sessionless = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: null, healthy: true });
+  assert.equal(mine.toast.text, "ATL trust - rung L3");
+  assert.equal(other.toast, null, "a session-bound read does not inherit another session's toast");
+  assert.equal(sessionless.toast.text, "ATL trust - rung L3", "the unbound tab still shows the latest toast");
+  const expired = buildSnapshot({ state: state, events: events, now: NOW + 4000, sessionId: "s1", healthy: true });
+  assert.equal(expired.toast, null, "the toast still ages out");
+});
+
+test("the top rung reports no cap holding a next rung", function () {
+  const state = { items: { "T-500": record({ id: "T-500", ts: NOW, rung: "L5" }) } };
+  const heldLine = function (snapshot) {
+    return snapshot.trustTab.whyNot.some(function (line) {
+      return /^Held:/.test(String(line && line.text !== undefined ? line.text : line));
+    });
+  };
+  // docs_and_examples is the only task class whose ceiling is L5.
+  const top = buildSnapshot({
+    state: state, events: [], now: NOW, sessionId: "s1", healthy: true,
+    config: { taskClass: "docs_and_examples" },
+  });
+  assert.equal(top.rung.level, 5);
+  assert.equal(
+    heldLine(top), false,
+    "an L5 lane has no next rung for a cap to hold: " + JSON.stringify(top.trustTab.whyNot)
+  );
+  // Below a real ceiling the same wording must still explain what holds it.
+  const held = buildSnapshot({
+    state: state, events: [], now: NOW, sessionId: "s1", healthy: true,
+    config: { taskClass: "feature_work" },
+  });
+  assert.equal(held.rung.level, 3);
+  assert.equal(
+    heldLine(held), true,
+    "an L3 lane under the feature_work ceiling names the cap: " + JSON.stringify(held.trustTab.whyNot)
+  );
+});
