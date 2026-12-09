@@ -667,6 +667,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/dispatch_preflight_test.mjs](../verification/dispatch_preflight_test.mjs) | Executable regression check for dispatch preflight. |
 | [verification/dispatcher_test.mjs](../verification/dispatcher_test.mjs) | Executable regression check for dispatcher. |
 | [verification/docs_site_test.mjs](../verification/docs_site_test.mjs) | Executable regression check for docs site. |
+| [verification/dsh_atl_trust_contract_test.mjs](../verification/dsh_atl_trust_contract_test.mjs) | Executable regression check for dsh atl trust contract. |
 | [verification/dsh_trust_install_test.mjs](../verification/dsh_trust_install_test.mjs) | Executable regression check for dsh trust install. |
 | [verification/e2e/dsh_zero_to_hero_journey.mjs](../verification/e2e/dsh_zero_to_hero_journey.mjs) | DSH zero-to-hero journey — live end-to-end proof of the ATL plugin inside a |
 | [verification/e2e/fake-provider.mjs](../verification/e2e/fake-provider.mjs) | fake provider: source/configuration for its containing feature. |

@@ -452,7 +452,7 @@ const ROW_CHECKS = {
     return { ok: true, detail: 'no ATL trust text in conversation.chat.assistant-actions', state: 'finished-turn' }
   },
   // R03 as amended (amendment 5 + P4): the receipt and both actions live in the
-  // Trust tab, one label "Re-sit test", reachable at 5/5, and the receipt opens.
+  // Trust tab, one label "Re-verify evidence", reachable at 5/5, and the receipt opens.
   R03: async ({ page }) => {
     const open = page.locator('[data-atl="card"][data-atl-scope="turn"] [data-atl="verdict-line-open"]').first()
     if (await open.count() === 0) return { ok: false, detail: 'the inline card has no control that opens the Trust tab', state: 'finished-turn' }
@@ -463,13 +463,13 @@ const ROW_CHECKS = {
     const rows = await card.locator('[data-atl="evidence-row"]').count()
     if (rows !== 5) return { ok: false, detail: 'the Trust tab has ' + rows + ' evidence rows; amendment 3 requires 5', state: 'trust-tab' }
     const labels = await card.locator('button').allInnerTexts()
-    if (!labels.map((label) => label.trim()).includes('Re-sit test')) return { ok: false, detail: 'no "Re-sit test" action in the tab (labels ' + JSON.stringify(labels) + ')', state: 'trust-tab' }
+    if (!labels.map((label) => label.trim()).includes('Re-verify evidence')) return { ok: false, detail: 'no "Re-verify evidence" action in the tab (labels ' + JSON.stringify(labels) + ')', state: 'trust-tab' }
     const receipt = page.locator('[data-atl="open-receipt-button"]').first()
     if (await receipt.count() === 0) return { ok: false, detail: 'the Trust tab has no receipt action', state: 'trust-tab' }
     await receipt.click().catch(() => null)
     await wait(900)
     if (await page.locator('[data-atl="receipt-detail"]').count() === 0) return { ok: false, detail: 'the receipt action did not open the receipt', state: 'trust-tab' }
-    return { ok: true, detail: 'Trust tab holds the card, one "Re-sit test", and an opening receipt', state: 'trust-tab' }
+    return { ok: true, detail: 'Trust tab holds the card, one "Re-verify evidence", and an opening receipt', state: 'trust-tab' }
   },
   R04: async ({ page, s }) => {
     const chip = page.locator(s.gateChip).first()

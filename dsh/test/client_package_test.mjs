@@ -93,7 +93,7 @@ test('package manifest declares the DSH bundle + web client contract', () => {
     'dsh-client-ui-plugin-manager']) {
     assert.ok(manifest.dsh.client.inject.some((name) => name.includes(dep)), 'client inject lists ' + dep);
   }
-  assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.3'), 'engines.dsh pins the host line');
+  assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.4'), 'engines.dsh pins the host line');
 });
 
 test('cordis.patch.yml inserts the atl-trust host row named after the package', () => {
@@ -104,7 +104,8 @@ test('cordis.patch.yml inserts the atl-trust host row named after the package', 
 });
 
 test('the packaged Host entry is the real P2 plugin (no probe fixture)', () => {
-  assert.equal(report.hostSource, 'Agent-Trust-Ladder/plugins/atl-trust-host.mjs');
+  assert.ok(report.hostSource.endsWith('plugins/atl-trust-host.mjs'), 'host source is the real plugin path');
+  assert.ok(!report.hostSource.includes('probe'), 'host source is not the probe fixture');
   const host = fs.readFileSync(path.join(outDir, 'plugins/atl-trust-host.mjs'), 'utf8');
   assert.ok(host.includes('export const name = "atl-trust"'), 'host plugin name');
   assert.ok(host.includes('tools/pre-execute'), 'gate participant');
@@ -156,7 +157,7 @@ test('styles are token-only: no colour literal in the shipped table (R36)', () =
   const styles = fs.readFileSync(path.join(atlRoot, 'dsh/web/styles.mjs'), 'utf8');
   const body = styles.slice(styles.indexOf('export const ATL_CSS'), styles.indexOf('export function installAtlStyles'));
   assert.ok(!COLOUR_LITERAL.test(body), 'ATL_CSS must not contain a colour literal');
-  assert.ok(!/color:\s*['"][^'"]+['"]/.test(clientSource), 'client components must not inline a colour');
+  assert.ok(!/color:\s*['"](?:#|rgb|hsl|oklch)/i.test(clientSource), 'client components must not inline a colour literal');
   assert.ok(body.includes('var(--dsw-alias-state-done-primary)'), 'ATL accent token is used');
   assert.ok(body.includes('ATL_MARK_GRADIENT'), 'the labelled ATL mark exception is centralised');
   const mark = styles.slice(styles.indexOf('ATL_MARK_GRADIENT ='), styles.indexOf('ATL_MARK_GRADIENT =') + 240);
@@ -174,6 +175,20 @@ test('every data-atl styling selector is produced by the client (dead-selector g
   const emitted = new Set([...clientSource.matchAll(/'data-atl':\s*'([a-z0-9-]+)'/g)].map((match) => match[1]));
   const dead = [...styled].filter((name) => !emitted.has(name));
   assert.deepEqual(dead, [], 'styling selectors that match no element the client renders: ' + dead.join(', '));
+});
+
+test('the Trust tab gates receipt actions and names the recheck honestly', () => {
+  // With no receipt selected, Re-sit and Receipt can only fail. The tab must
+  // show the empty state and no controls, and must not turn a bare L0 verdict
+  // (itemId null) into a phantom "null · 0 of 5" receipt row.
+  assert.ok(clientSource.includes('const canAct = Boolean(itemId)'), 'one guard derives from the selected receipt');
+  assert.ok(clientSource.includes("canAct && selectedBySession ? h('div', { 'data-atl': 'trust-block' }"), 'the receipt block only renders for a receipt this session selected');
+  assert.ok(clientSource.includes("'No receipt selected in this session'"), 'a receipt from another session is named as such, not shown as this session receipt');
+  assert.ok(clientSource.includes("'data-atl': 'open-receipt-button'"), 'the receipt control lives inside that block');
+  assert.ok(!clientSource.includes("'trust-empty'"), 'no placeholder copy stands in for a missing receipt');
+  assert.ok(clientSource.includes('verdict && verdict.itemId ? [{ itemId'), 'a bare L0 verdict cannot become a receipt row');
+  assert.ok(clientSource.includes("'Re-verify evidence'"), 'the control is named for what it does');
+  assert.ok(!clientSource.includes("'Re-sit test'"), 'the overstated label is gone');
 });
 
 test('selector registry exposes every data-atl surface and the R37 slot allowlist', () => {

@@ -161,6 +161,12 @@ mapped directory must resolve inside the host cwd.</li>
 <ol>
 <li><strong>The gate is fail-open.</strong> If evidence evaluation throws, the call proceeds through the host
 policy. ATL cannot grant more than the host allows; it can only insist on approval sooner.</li>
+<li><strong>The agent is the evidence recorder, not the certifier.</strong> Self-recorded or evidence-only
+(no <code>verifyCommand</code>) answers are self-attested and cap the rung at L2; L3 requires a
+verifier-backed recheck whose receipt still covers every fresh answer. The prose answers
+themselves are still unverified claims — a passing suite proves the checks, not the prose.</li>
+<li><strong>Uninitialised workspaces are ungated.</strong> The gate acts only where a ledger item exists; on a
+workspace ATL never seeded, every tool call passes through (fail-open, as above).</li>
 <li><strong>The ledger is local state, not an append-only notary.</strong> A user with write access can delete
 <code>.trust/</code>. The receipt detects content changes, not deletion by the owner; the documented
 limit is a &quot;self-consistent commit amend that rewrites both code and receipt&quot; and ignored

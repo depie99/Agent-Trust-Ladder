@@ -94,10 +94,21 @@ function spawnHolder(lockPath, holdMs) {
   return { proc: proc, ready: ready, exited: exited, stderr: () => stderr };
 }
 
-test("retry budget matches the #114 contract: 3 x 250ms", () => {
-  assert.equal(LOCK_RETRY_ATTEMPTS, 3);
+test("retry budget matches the #114 contract: 8 x 250ms (raised from 3 x 250ms)", () => {
+  // The original 750ms budget refused legitimate holders whose fsync took longer
+  // on a loaded CI runner (run 47995133964). Two layers now cover that: this
+  // bounded budget, and the ledger's own retry loop once StateError is catchable
+  // by name.
+  assert.equal(LOCK_RETRY_ATTEMPTS, 8);
   assert.equal(LOCK_RETRY_MS, 250);
   assert.equal(DEFAULT_LOCK_TTL_MS, 30000);
+});
+
+test("StateError keeps its class name so callers can retry it", () => {
+  const error = new StateError("nope");
+  assert.ok(error instanceof Error);
+  assert.equal(error.name, "StateError");
+  assert.equal(String(error), "StateError: nope");
 });
 
 test("lockStaleness distinguishes a live holder from every stealable state", () => {
@@ -152,17 +163,19 @@ test("lockInfo is fail-quiet on absent and unreadable locks", () => {
 test("a live holder in another process is not stolen; the caller raises StateError", async () => {
   const root = mkTmp();
   const lockPath = lockFileFor(root);
-  const holder = spawnHolder(lockPath, 1500);
+  const holder = spawnHolder(lockPath, 600);
   try {
     await holder.ready;
     const started = Date.now();
+    // Explicit small budget: this test is about the refusal, not about how long
+    // the default budget waits (the contract test pins that separately).
     assert.throws(
-      () => acquireLock(lockPath),
+      () => acquireLock(lockPath, { attempts: 3, retryMs: 60 }),
       error => error instanceof StateError && /could not acquire lock/.test(error.message)
     );
     const elapsed = Date.now() - started;
-    assert.ok(elapsed >= 400, "bounded retry should wait about 2 x 250ms, saw " + elapsed + "ms");
-    assert.ok(elapsed < 5000, "bounded retry should be bounded, saw " + elapsed + "ms");
+    assert.ok(elapsed >= 90, "bounded retry should wait about 2 x 60ms, saw " + elapsed + "ms");
+    assert.ok(elapsed < 3000, "bounded retry should be bounded, saw " + elapsed + "ms");
     const owner = readLock(lockPath);
     assert.equal(owner.pid, holder.proc.pid, "the live holder keeps the lock");
     const info = lockInfo(lockPath);
@@ -179,6 +192,23 @@ test("a live holder in another process is not stolen; the caller raises StateErr
     assert.equal(handle.release(), true);
     assert.equal(readLock(lockPath), null);
   } finally {
+    cleanup(root);
+  }
+});
+
+test("a live holder that releases inside the default budget is waited out, not refused", async () => {
+  // The regression behind CI run 47995133964: a holder legitimately kept the
+  // lock across a slow fsync and every waiter refused before it released.
+  const root = mkTmp();
+  const lockPath = lockFileFor(root);
+  const holder = spawnHolder(lockPath, 700);
+  try {
+    await holder.ready;
+    const handle = acquireLock(lockPath);
+    assert.equal(readLock(lockPath).pid, process.pid, "the waiter acquired the lock after the holder released");
+    assert.equal(handle.release(), true);
+  } finally {
+    await holder.exited;
     cleanup(root);
   }
 });

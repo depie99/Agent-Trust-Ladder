@@ -37,8 +37,9 @@ const workspaceRoot = path.resolve(atlRoot, '..');
 const requireFromAtl = createRequire(path.join(atlRoot, 'package.json'));
 const esbuild = requireFromAtl('esbuild');
 
-export const PACKAGE_NAME = '@depie99/atl-trust-dsh';
-export const PACKAGE_VERSION = '0.9.7';
+const RELEASE = JSON.parse(fs.readFileSync(path.join(atlRoot, 'release/version.json'), 'utf8'));
+export const PACKAGE_NAME = '@depie99/dsh-atl-trust';
+export const PACKAGE_VERSION = RELEASE.plugin;
 export const HOST_ROW_ID = 'atl-trust';
 const CLIENT_SOURCE = path.join(atlRoot, 'plugins/atl-trust-client.mjs');
 const HOST_SOURCE = path.join(atlRoot, 'plugins/atl-trust-host.mjs');
@@ -92,6 +93,7 @@ function buildClient() {
     format: 'cjs',
     target: 'chrome120',
     external: EXTERNALS,
+    define: { __ATL_VERSION__: JSON.stringify(PACKAGE_VERSION) },
     banner: { js: 'window.__ModuleLoader__.load({id:"' + PACKAGE_NAME + '",factory:(require)=>{var module={exports:{}};var exports=module.exports;' },
     footer: { js: 'return module.exports;}});' },
     logLevel: 'silent',
@@ -152,7 +154,7 @@ export function buildPackage(options) {
       './client': './client.js',
       './selectors': './dsh/web/selectors.mjs',
     },
-    engines: { node: '>=22', dsh: '>=0.2.3-alpha.3 <0.3.0' },
+    engines: { node: RELEASE.node, dsh: '>=' + RELEASE.host + ' <0.2.3-alpha.5' },
     dsh: {
       bundle: { patch: './cordis.patch.yml' },
       client: {

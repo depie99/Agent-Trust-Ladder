@@ -255,7 +255,29 @@ function recheckState(events) {
   };
 }
 
-function toastFor(events, nowMs) {
+function toastFor(events, nowMs, sessionId) {
+  // A written toast belongs to the session that wrote it: a session-bound read
+  // sees only its own, and a sessionless read (the unbound tab) sees the latest
+  // one, mirroring selectionFrom's fallback. Without this, /trust in one session
+  // painted the toast into every open session.
+  var reader = typeof sessionId === "string" && sessionId.length > 0 ? sessionId : null;
+  var note = null;
+  for (var i = events.length - 1; i >= 0; i -= 1) {
+    var candidate = events[i];
+    if (!candidate || candidate.type !== "toast") continue;
+    var candidatePayload = candidate.payload && typeof candidate.payload === "object" ? candidate.payload : {};
+    var writer = typeof candidatePayload.session === "string" && candidatePayload.session.length > 0 ? candidatePayload.session : null;
+    if (reader !== null && writer !== reader) continue;
+    note = candidate;
+    break;
+  }
+  if (note) {
+    var noteTs = Number(note.ts);
+    var notePayload = note.payload && typeof note.payload === "object" ? note.payload : {};
+    if (Number.isFinite(noteTs) && nowMs - noteTs <= TOAST_MS && typeof notePayload.text === "string" && notePayload.text) {
+      return { text: notePayload.text, tone: notePayload.tone === "error" ? "error" : "success" };
+    }
+  }
   var end = lastEventOfType(events, "recheck-end");
   if (!end) return null;
   var ts = Number(end.ts);
@@ -330,6 +352,21 @@ export async function recordToggle(options) {
   return { id: String(input.id), enabled: Boolean(input.enabled) };
 }
 
+export async function recordToast(options) {
+  var input = options && typeof options === "object" ? options : {};
+  var ledger = writerLedger(input);
+  await ledger.append({
+    type: "toast",
+    item: null,
+    payload: {
+      text: String(input.text),
+      tone: input.tone === "error" ? "error" : "success",
+      session: input.sessionId === undefined ? null : input.sessionId,
+    },
+  });
+  return { text: String(input.text) };
+}
+
 export async function recordGateDecision(options) {
   var input = options && typeof options === "object" ? options : {};
   var ledger = writerLedger(input);
@@ -345,9 +382,16 @@ export async function recordGateDecision(options) {
   return { decision: String(input.decision) };
 }
 
-export function computeRung(record, status, config) {
+export function computeRung(record, status, config, verifierBacked) {
   var taskClass = config && typeof config.taskClass === "string" ? config.taskClass : policy.DEFAULT_TASK_CLASS;
-  return policy.rungFor({ record: record, status: status, taskClass: taskClass });
+  return policy.rungFor({
+    record: record,
+    status: status,
+    taskClass: taskClass,
+    // Verified-status evidence the projection cannot trace to a real verifier
+    // is self-attested and caps at L2.
+    selfAttested: status === "verified" && verifierBacked !== true,
+  });
 }
 
 function emptyProjection(options) {
@@ -358,7 +402,7 @@ function emptyProjection(options) {
     version: SNAPSHOT_VERSION,
     sessionId: opts.sessionId === undefined ? null : opts.sessionId,
     rung: { level: 0, cap: "class", label: "L0", boundBy: "no assessment - ATL surfaces hidden" },
-    verdict: { itemId: null, title: null, status: "none", passed: 0, total: EVIDENCE_QUESTIONS.length, treeHash: null, ageDays: null },
+    verdict: { itemId: null, title: null, status: "none", passed: 0, total: EVIDENCE_QUESTIONS.length, treeHash: null, ageDays: null, verified: null },
     questions: [],
     gates: [],
     recheck: null,
@@ -405,7 +449,18 @@ export function buildSnapshot(options) {
   var stale = questions.filter(function (q) { return q.status === "stale"; }).map(function (q) { return q.key; });
   var failedKeys = questions.filter(function (q) { return q.status === "failed"; }).map(function (q) { return q.key; });
   var status = statusFor(record, questions, events);
-  var rung = computeRung(record, status, opts.config);
+  // Verifier-backed evidence: the last recheck ran a real verifier (its payload
+  // is not stamped verified:false) and still covers every fresh answer — each
+  // row was recorded no later than that recheck. Anything else — answers the
+  // agent recorded alone, or re-recorded after that recheck — is self-attested
+  // and caps the rung at L2 (policy.SELF_ATTESTED_CAP).
+  var verifierBacked = Boolean(status === "verified"
+    && lastRecheckEnd && lastRecheckEnd.payload && lastRecheckEnd.payload.ok === true
+    && lastRecheckEnd.payload.verified !== false
+    && questions.length > 0 && questions.every(function (q) {
+      return q.status === "ok" && Number(q.ts) <= Number(lastRecheckEnd.ts);
+    }));
+  var rung = computeRung(record, status, opts.config, verifierBacked);
   var recheck = recheckState(events);
   // The chat card is the receipt of the last recheck (a frozen story), while
   // verdict/questions above stay live for the Trust tab. Without this the card
@@ -516,6 +571,9 @@ export function buildSnapshot(options) {
     expiresInDays: record ? expiresInDays : null,
     // Provenance the Trust tab prints ("conformance-seed · tree eaac05a · recorded 18:40").
     recordedAt: record && newestTs > 0 ? newestTs : null,
+    // true only when the verified status traces to a verifier-backed recheck;
+    // false marks self-attested evidence (capped at L2), null the other states.
+    verified: record ? (status === "verified" ? verifierBacked : null) : null,
   };
 
   var trustTab = null;
@@ -543,8 +601,11 @@ export function buildSnapshot(options) {
       if (drift === 0 && lapsed === 0) addWhy("stale", "Stale: " + stale.length + " answers must be re-recorded");
     }
     var blocked = stale.length + missing.length + failedKeys.length;
-    if (blocked === 0 && rung.level < 7) {
-      // Nothing is missing: the next rung is held by a cap, not by evidence.
+    var topLevel = policy.LEVELS.length - 1;
+    if (blocked === 0 && rung.level < topLevel) {
+      // Nothing is missing and a higher rung exists: it is held by a cap, not
+      // by evidence. At the top rung there is no next rung to hold, so the tab
+      // must not claim a cap is blocking one.
       addWhy("held", rung.cap === "class"
         ? "Held: the " + String(rung.taskClass) + " task-class ceiling is " + rung.label
         : "Held: " + String(rung.cap) + " cap at " + rung.label);
@@ -595,7 +656,16 @@ export function buildSnapshot(options) {
         total: EVIDENCE_QUESTIONS.length,
       });
     }
-    trustTab = { itemId: itemId, ladder: ladder, whyNot: whyNot, receipts: receiptRows };
+    // The ladder is workspace-level (earned autonomy persists across sessions);
+    // the receipt is only "this session's" when this session selected it.
+    var selection = sessionId === undefined || sessionId === null ? null : selectionFrom(events, sessionId);
+    trustTab = {
+      itemId: itemId,
+      ladder: ladder,
+      whyNot: whyNot,
+      receipts: receiptRows,
+      selectedBySession: selection === itemId,
+    };
   }
 
   var jobs = [];
@@ -614,7 +684,7 @@ export function buildSnapshot(options) {
     receipt: record ? { itemId: itemId, href: "/api/atl/trust/receipt?item=" + encodeURIComponent(itemId) } : null,
     sessionMarker: { pendingGate: gates.some(function (gate) { return gate.kind === "gate"; }), idle: !recheck && !gates.some(function (gate) { return gate.kind === "gate"; }) },
     jobs: jobs,
-    toast: toastFor(events, nowMs),
+    toast: toastFor(events, nowMs, sessionId),
     trustTab: trustTab,
     config: { surfaces: resolved.surfaces, anyStretchEnabled: resolved.anyStretchEnabled },
   };

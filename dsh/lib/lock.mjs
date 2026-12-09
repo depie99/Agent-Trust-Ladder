@@ -7,10 +7,18 @@
 //   macOS  -> kern.bootsessionuuid (starttime is unavailable there).
 //   Other  -> { pid, created_at } plus a TTL.
 //
-// Acquisition retries LOCK_RETRY_ATTEMPTS x LOCK_RETRY_MS and then raises
-// StateError. A lock held by a dead pid, a previous boot, or a recycled pid
-// (same pid + same boot + different starttime) is stealable. A live holder is
-// not. Release removes the file only while the payload is still ours.
+// Acquisition retries LOCK_RETRY_ATTEMPTS x LOCK_RETRY_MS (+/-25% jitter) and
+// then raises StateError. A lock held by a dead pid, a previous boot, or a
+// recycled pid (same pid + same boot + different starttime) is stealable. A
+// live holder is not. Release removes the file only while the payload is still
+// ours.
+//
+// Budget size (evidence): the ledger holds this lock across writeJsonAtomic's
+// fsync, which can take hundreds of milliseconds on a loaded CI runner. The
+// original 3 x 250ms budget (750ms) made three concurrent writers fail
+// spuriously; CI run 47995133964 failed exactly there. 8 x 250ms keeps the
+// refusal bounded at about two seconds while covering a slow fsync hold, and
+// the jitter stops waiting processes from retrying in lockstep.
 //
 // Dependency-free: Node 22 stdlib only. No DSH imports.
 // ============================================================================
@@ -19,9 +27,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-export class StateError extends Error {}
+export class StateError extends Error {
+  constructor(message) {
+    super(message);
+    // Error.name stays "Error" unless a subclass says otherwise; callers catch
+    // this class by name across a process or module boundary (the ledger's
+    // retry loops do), so the name is part of the contract.
+    this.name = "StateError";
+  }
+}
 
-export const LOCK_RETRY_ATTEMPTS = 3;
+export const LOCK_RETRY_ATTEMPTS = 8;
 export const LOCK_RETRY_MS = 250;
 export const DEFAULT_LOCK_TTL_MS = 30000;
 
@@ -242,11 +258,15 @@ export function acquireLock(lockPath, options = {}) {
         }
         continue;
       }
-      if (attempt < attempts) sleepSync(retryMs);
+      if (attempt < attempts) {
+        // Jitter (+/-25%) desynchronises waiters that would otherwise retry in
+        // lockstep and keep losing to the same holder.
+        sleepSync(Math.max(1, Math.round(retryMs * (0.75 + Math.random() * 0.5))));
+      }
     }
   }
   throw new StateError(
-    "could not acquire lock " + lockPath + " after " + attempts + " x " + retryMs + "ms"
+    "could not acquire lock " + lockPath + " after " + attempts + " x " + retryMs + "ms (jittered)"
     + " (last observed holder: " + lastReason + ")"
   );
 }

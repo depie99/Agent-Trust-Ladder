@@ -156,6 +156,14 @@ test("policy rungFor caps stale evidence at L2 (freshness) and keeps fresh L3", 
   const irreversible = policy.rungFor({ record: { rung: "L3" }, status: "verified", irreversible: true });
   assert.equal(irreversible.level, 1);
   assert.equal(irreversible.cap, "irreversibility");
+
+  const selfAttested = policy.rungFor({ record: { rung: "L3" }, status: "verified", selfAttested: true });
+  assert.equal(selfAttested.level, 2);
+  assert.equal(selfAttested.cap, "self-attested");
+  assert.match(selfAttested.boundBy, /self-attested/);
+
+  const backed = policy.rungFor({ record: { rung: "L3" }, status: "verified" });
+  assert.equal(backed.level, 3, "without the flag the verified evidence keeps the class ceiling");
 });
 
 test("earnedRung(item, snapshot) uses the ledger assessment and the freshness cap", async function () {
@@ -203,6 +211,7 @@ test("S1: stale receipt, recheck passes, rung covers the edit -> allow with NO c
     assert.equal(starts.length, 1);
     assert.equal(ends.length, 1);
     assert.equal(ends[0].payload.ok, true);
+    assert.equal(ends[0].payload.verified, true, "a verifier-backed recheck stamps its receipt");
     const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: T0 + 8 * DAY });
     assert.equal(snapshot.verdict.status, "verified");
     assert.equal(snapshot.rung.level, 3);
@@ -246,15 +255,9 @@ test("below/at the earned rung, and non-edit calls, return undefined (host flow 
   const root = mkRoot();
   try {
     await seed({ root: root }); // fresh L3 evidence
-    const fresh = await evaluateGate({
-      toolName: "write",
-      args: { file_path: "src/app.js" },
-      root: root,
-      sessionId: "s1",
-      now: T0,
-    });
-    assert.equal(fresh, undefined);
-
+    // Self-recorded prose is self-attested: it caps at L2, so the edit asks
+    // (see the self-attested tests below) while reads and non-destructive
+    // commands at the L2 tier still pass through.
     const readTool = await evaluateGate({
       toolName: "read",
       args: { file_path: "src/app.js" },
@@ -493,14 +496,15 @@ test("the gate preview carries the proposed lines for the approval card", async 
   }
 });
 
-test("verified evidence never asks for an edit, even when the stored rung lags", async function () {
-  // Seeded L2 with five fresh answers: the gate must allow without a recheck and
-  // reconcile the stored rung, not hold an edit the evidence already covers.
+test("self-recorded evidence holds an edit at L2; a passing verifier releases it", async function () {
+  // Five prose answers recorded by the agent are self-attested: they cover
+  // commands (L2) but never the edit rung. Only a verifier-backed recheck
+  // earns L3.
   const root = mkRoot();
   try {
     await seed({ root: root, rung: "L2" });
     const jobs = fakeJobs();
-    const decision = await evaluateGate({
+    const held = await evaluateGate({
       toolName: "write",
       args: { file_path: "src/app.js" },
       root: root,
@@ -508,10 +512,113 @@ test("verified evidence never asks for an edit, even when the stored rung lags",
       now: T0,
       ctx: { jobs: jobs },
     });
-    assert.equal(decision, undefined, "verified evidence covers the edit");
-    assert.equal(jobs.specs.length, 0, "no recheck is needed");
-    const ledger = openLedger({ root: root, now: function () { return T0; }, ttlMs: 7 * DAY });
-    assert.equal(ledger.read().state.items["T-002"].rung, 3, "the stored rung was reconciled");
+    assert.equal(held.kind, "ask", "self-attested evidence cannot cover the edit rung");
+    assert.match(held.reason, /self-attested cap holds this work at L2/);
+    assert.match(held.reason, /Unblock: .*verifyCommand/);
+    assert.equal(jobs.specs.length, 0, "no recheck runs for fresh self-attested evidence");
+
+    const verdict = await runRecheck("T-002", { root: root, now: T0, verify: async function () { return { ok: true }; } });
+    assert.equal(verdict.ok, true);
+    assert.equal(verdict.verified, true);
+    const released = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "src/app.js" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(released, undefined, "verifier-backed evidence covers the edit");
+    const ledger = openLedger({ root: root, now: T0, ttlMs: 7 * DAY });
+    assert.equal(ledger.read().state.items["T-002"].rung, 3, "the stored rung was promoted by the recheck");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a freshness-only recheck never earns L3: the rung caps at L2", async function () {
+  // The default verifier reads ledger bytes only. Five fresh self-recorded
+  // answers pass it, but promotion without a verifier stops at L2 (commands)
+  // and never reaches the edit rung — the agent cannot certify its own work.
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L0" });
+    const verdict = await runRecheck("T-002", { root: root, now: T0 });
+    assert.equal(verdict.ok, true, "fresh complete answers still pass the evidence-only check");
+    assert.equal(verdict.verified, false, "the verdict must disclose that no verifier ran");
+    const ledger = openLedger({ root: root, now: T0, ttlMs: 7 * DAY });
+    assert.equal(policy.parseLevel(ledger.read().state.items["T-002"].rung), 2, "the stored rung caps at L2");
+    const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: T0 });
+    assert.equal(snapshot.verdict.verified, false, "the projection discloses self-attested evidence");
+    assert.equal(snapshot.rung.level, 2);
+    const edit = await evaluateGate({
+      toolName: "write",
+      args: { file_path: "src/app.js" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+    });
+    assert.equal(edit.kind, "ask", "L2 still holds below the edit rung");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("the gate holds destructive commands and names them; safe commands pass at L2", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L2" }); // fresh self-attested evidence: effective L2
+    const wipe = await evaluateGate({
+      toolName: "bash",
+      args: { command: "rm -rf /tmp/x" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+    });
+    assert.equal(wipe.kind, "ask", "the irreversibility cap holds every destructive command at L1");
+    assert.match(wipe.reason, /needs L2 to run rm -rf \/tmp\/x/);
+    assert.match(wipe.reason, /irreversibility cap holds this work at L1/);
+    assert.match(wipe.reason, /approval card/);
+    assert.equal(wipe.preview, "rm -rf /tmp/x");
+
+    const reset = await evaluateGate({
+      toolName: "bash",
+      args: { command: "git reset --hard HEAD~1" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+    });
+    assert.equal(reset.kind, "ask", "git reset --hard is classified irreversible");
+
+    const safe = await evaluateGate({
+      toolName: "bash",
+      args: { command: "npm test" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+    });
+    assert.equal(safe, undefined, "a non-destructive command at the L2 tier passes through");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a command below the earned rung triggers the one recheck and then asks", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L0", answers: 0 }); // an item exists, no evidence yet
+    const jobs = fakeJobs();
+    const decision = await evaluateGate({
+      toolName: "bash",
+      args: { command: "npm run build" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(jobs.specs.length, 1, "exactly one recheck per call, same as edits");
+    assert.equal(decision.kind, "ask");
+    assert.match(decision.reason, /not recorded/);
   } finally {
     cleanup(root);
   }

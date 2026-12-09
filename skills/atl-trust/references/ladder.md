@@ -12,8 +12,6 @@ Autonomy is demonstrated capability, not aspiration. A project holds different l
 | L3 Behavior verifier | Prove accepted behavior project-specifically | Acceptance examples mapped to credible checks; evidence packet | No authority to change intent/policy |
 | L4 Bounded investigator | Investigate defects/changes across one bounded context | Reproducible diagnosis, impact analysis, review, regression evidence | No unsafe cross-boundary or production action |
 | L5 Coordinated delivery | Coordinate isolated workers on a bounded plan | Ownership, integration evidence, independent review | Shared assumptions are not independent verification |
-| L6 Bounded automation | Repeatable low-risk outer loop | Retry/time limits, stop gates, rollback, monitoring, repeated success | No unbounded retries or irreversible actions |
-| L7 Selective autonomy | Complete designated low-risk classes under policy | Sustained audited history, reliable verification, rollback evidence, owner approval | Never blanket autonomy |
 
 ## Advancement gate
 

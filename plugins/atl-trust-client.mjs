@@ -18,11 +18,11 @@ import { turnFinishedCleanly } from '../dsh/web/turn.mjs';
 const h = React.createElement;
 const { useEffect, useRef, useState } = React;
 
-export const name = '@depie99/atl-trust-dsh';
+export const name = '@depie99/dsh-atl-trust';
 export const inject = ['slots', 'sidebarRightTabs', 'sidebarRight'];
 
 /** Package name doubled as the bundle id and the plugins.bundle.config key. */
-const PACKAGE = '@depie99/atl-plugin';
+const PACKAGE = '@depie99/dsh-atl-trust';
 /** Right-pane tab identity (R24). */
 const TRUST_TAB_ID = PACKAGE + '/trust';
 const TRUST_TAB_KIND = 'atl-trust';
@@ -43,7 +43,16 @@ const EVIDENCE_QUESTIONS = [
   'Objective achieved?',
 ];
 
-/** Rung names L0-L7 (SPEC-APP §2 exact copy). */
+/** The ledger keys for those five questions, same order (ledger.mjs). */
+const EVIDENCE_KEYS = [
+  'what-changed',
+  'why',
+  'what-could-break',
+  'downstream-impact',
+  'objective-achieved',
+];
+
+/** Rung names L0-L5: the enforced ladder. Higher labels stay out of the UI. */
 const RUNG_NAMES = [
   'Assist',
   'Safe implementer',
@@ -51,8 +60,6 @@ const RUNG_NAMES = [
   'Behavior verifier',
   'Bounded investigator',
   'Coordinated delivery',
-  'Bounded automation',
-  'Selective autonomy',
 ];
 
 /** Status glyph per evidence-question status (plain glyphs, no colour literal). */
@@ -208,11 +215,13 @@ async function postAction(body) {
       credentials: 'same-origin',
       body: JSON.stringify(body),
     });
-    if (!response.ok) return null;
     // NOTE: never name this `body`: the fetch options above read the parameter
     // of the same name, and a block-scoped redeclaration puts it in the TDZ, so
     // the request throws before it is sent (an earlier version did exactly that).
-    const result = await response.json();
+    // A refused action still carries { error }, which the evidence form shows
+    // verbatim instead of a generic failure.
+    const result = await response.json().catch(() => null);
+    if (!response.ok) return result;
     // Fetch the resulting snapshot immediately (twice: the job's own first
     // progress tick may land after this response) so the strip/toggle reacts
     // without waiting a full poll interval.
@@ -382,6 +391,18 @@ function labelOf(questions, key) {
 const latestTurnNumber = new Map();
 
 /** Open the Trust tab for one item through the host's right pane. */
+function TrustAutoOpen(props) {
+  const snapshot = useSnapshot(props.sessionId);
+  const item = snapshot && snapshot.trustTab && snapshot.trustTab.itemId ? String(snapshot.trustTab.itemId) : '';
+  const seen = useRef(item);
+  useEffect(() => {
+    if (!item || item === seen.current) return;
+    seen.current = item;
+    openTrustTab(props.ctx, item);
+  }, [item]);
+  return null;
+}
+
 function openTrustTab(ctx, itemId) {
   try {
     if (!ctx || !ctx.sidebarRight || typeof ctx.sidebarRight.openTab !== 'function') return;
@@ -491,10 +512,10 @@ function proofIcon(state) {
 }
 
 function RungTrack({ rung, status }) {
-  const level = rung && Number.isFinite(rung.level) ? Math.max(0, Math.min(7, rung.level)) : 0;
+  const level = rung && Number.isFinite(rung.level) ? Math.max(0, Math.min(5, rung.level)) : 0;
   const lapsed = status === 'stale';
   const segments = [];
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     let state = 'empty';
     if (i <= level) state = lapsed && i === level ? 'capped' : 'earned';
     else if (i === level + 1) state = lapsed ? 'capped' : 'next';
@@ -503,7 +524,7 @@ function RungTrack({ rung, status }) {
   return h('div', { 'data-atl': 'rung-track' },
     ...segments,
     h('span', { 'data-atl': 'rung-earned', style: { gridColumn: String(level + 1) } }, 'L' + level + ' earned'),
-    level < 7 ? h('span', { 'data-atl': 'rung-next', style: { gridColumn: String(level + 2) } }, 'L' + (level + 1) + (lapsed ? ' lapsed' : ' needed')) : null,
+    level < 5 ? h('span', { 'data-atl': 'rung-next', style: { gridColumn: String(level + 2) } }, 'L' + (level + 1) + (lapsed ? ' lapsed' : ' needed')) : null,
   );
 }
 
@@ -548,7 +569,7 @@ function ValidTrack({ verdict, status, treeHash, explain }) {
 function nativeCopy(status, questions, rung, verdict) {
   const rows = Array.isArray(questions) ? questions : [];
   const missing = rows.filter((q) => q && q.status === 'missing');
-  const next = 'L' + Math.min(7, (rung.level || 0) + 1);
+  const next = 'L' + Math.min(5, (rung.level || 0) + 1);
   if (status === 'failed') return { title: 'Re-sit failed.', sub: 'The check did not pass. Your rung stays at ' + rung.label + '.' };
   if (status === 'stale') return { title: 'Evidence is stale.', sub: 'The tree moved after this was recorded. Re-sit runs the checks again.' };
   if (missing.length === 1) return { title: 'One proof from ' + next + '.', sub: missing[0].label + ' has no artifact yet. Re-sit runs the check and records it.' };
@@ -597,7 +618,7 @@ function NativeCard(props) {
         h('button', {
           type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running,
           onClick: () => { void postAction({ action: 'recheck', itemId, sessionId: sessionId || null }); },
-        }, running ? h(React.Fragment, null, h('span', { 'data-atl': 'spinner', 'aria-hidden': 'true' }), 'Re-sitting\u2026') : 'Re-sit test'),
+        }, running ? h(React.Fragment, null, h('span', { 'data-atl': 'spinner', 'aria-hidden': 'true' }), 'Re-verifying\u2026') : 'Re-verify evidence'),
       ),
     ),
     h('div', { 'data-atl': 'card-rows' },
@@ -664,8 +685,8 @@ function ApprovalDetailBody(props) {
   const rung = rungOf(snapshot);
   const verdict = verdictOf(snapshot) || {};
   const status = String(verdict.status || 'missing');
-  const level = Number.isFinite(rung.level) ? Math.max(0, Math.min(7, rung.level)) : 0;
-  const nextLabel = 'L' + Math.min(7, level + 1);
+  const level = Number.isFinite(rung.level) ? Math.max(0, Math.min(5, rung.level)) : 0;
+  const nextLabel = 'L' + Math.min(5, level + 1);
   const missingKeys = Array.isArray(gate.missing) && gate.missing.length > 0
     ? gate.missing
     : questions.filter((question) => question && question.status === 'missing').map((question) => question.key);
@@ -741,7 +762,7 @@ function GateChip(props) {
     },
       mark('xs'),
       h('span', { 'data-atl': 'chip-rung', 'aria-hidden': 'true' },
-        ...Array.from({ length: 8 }, (_, i) => h('i', { key: i, 'data-on': i <= rung.level ? '1' : i === rung.level + 1 ? 'next' : '0' }))),
+        ...Array.from({ length: 6 }, (_, i) => h('i', { key: i, 'data-on': i <= rung.level ? '1' : i === rung.level + 1 ? 'next' : '0' }))),
       h('span', { 'data-atl': 'gate-chip-text' }, 'ATL holding ' + rawWhat + ' · ' + whyRaw));
   }
   return h('span', {
@@ -914,7 +935,7 @@ function TrustSection(props) {
       title: rung.label + ' ' + rung.name,
       lines: ['Safe autonomy for this path', 'Rung capped by ' + rung.boundBy],
       status: { state: 'done', label: 'earned' },
-      facts: [{ kind: 'duration', label: 'level ' + rung.level + ' of 7' }],
+      facts: [{ kind: 'duration', label: 'level ' + rung.level + ' of 5' }],
     },
     renderFactorySlot: props.renderFactorySlot,
   }));
@@ -974,7 +995,10 @@ function TrustSection(props) {
           }, '/verify'),
         ]),
   ));
-  return h('div', { 'data-atl': 'trust-section' }, ...rows);
+  return h('div', { 'data-atl': 'trust-section' },
+    h('div', { 'data-atl': 'trust-open-row' },
+      h('button', { type: 'button', 'data-atl': 'trust-open', onClick: () => openTrustTab(props.ctx, itemId || null) }, 'Open Trust')),
+    ...rows);
 }
 
 /** R16: the read-only count in the section title's actions seat, keyed by section id. */
@@ -1066,6 +1090,89 @@ function commandView(ctx, commandName, openTrust) {
 /* ------------------------------------------------------------------------- */
 
 /** The Trust tab body: ladder, why-not, receipts (R24). */
+/**
+ * The front door: write the five proofs from the tab itself. The first save
+ * creates the item, which is what arms the gate; a complete set runs the check
+ * immediately so the receipt appears without a second trip.
+ * @param {object} props - itemId, questions, sessionId, onDone.
+ * @returns {object} the form element.
+ */
+function EvidenceForm({ itemId, questions, sessionId, onDone }) {
+  const existing = Array.isArray(questions) ? questions : [];
+  const [item, setItem] = useState(itemId || '');
+  const [rows, setRows] = useState(() => EVIDENCE_KEYS.map((key, index) => {
+    const question = existing[index];
+    const fact = question && Array.isArray(question.facts) && question.facts[0] ? shortFact(question.facts[0]) : '';
+    return {
+      key: key,
+      answer: question && typeof question.answer === 'string' ? question.answer : '',
+      artifact: fact,
+    };
+  }));
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const update = (index, patch) => setRows((old) => old.map((row, i) => (i === index ? Object.assign({}, row, patch) : row)));
+  const save = async () => {
+    const name = item.trim();
+    if (!name) { setNote('Name the item first, for example T-001.'); return; }
+    const answers = rows.filter((row) => row.answer.trim()).map((row) => {
+      const out = { question: row.key, answer: row.answer.trim() };
+      if (row.artifact.trim()) out.artifact = row.artifact.trim();
+      return out;
+    });
+    if (answers.length === 0) { setNote('Write at least one answer.'); return; }
+    setBusy(true);
+    setNote('');
+    const result = await postAction({ action: 'record-evidence', itemId: name, answers: answers, sessionId: sessionId || null });
+    if (!result || result.error) {
+      setBusy(false);
+      setNote(result && result.error ? String(result.error) : 'Could not record the evidence.');
+      return;
+    }
+    if (result.complete) {
+      setNote('Saved. Running the check\u2026');
+      await postAction({ action: 'recheck', itemId: name, sessionId: sessionId || null });
+      setBusy(false);
+      if (onDone) onDone();
+      return;
+    }
+    setBusy(false);
+    setNote('Saved ' + answers.length + ' proof' + (answers.length === 1 ? '' : 's') + '; ' + (EVIDENCE_KEYS.length - answers.length) + ' to go.');
+  };
+  return h('div', { 'data-atl': 'evidence-form' },
+    h('div', { 'data-atl': 'evidence-form-head' },
+      h('div', { 'data-atl': 'trust-section-title' }, 'Record evidence'),
+      h('span', { 'data-atl': 'evidence-form-note', role: 'status' }, note)),
+    h('label', { 'data-atl': 'evidence-field' },
+      h('span', { 'data-atl': 'evidence-field-label' }, 'Item'),
+      h('input', {
+        value: item,
+        placeholder: 'T-001',
+        'aria-label': 'Item id',
+        onChange: (event) => setItem(event.target.value),
+      })),
+    ...rows.map((row, index) => h('div', { key: row.key, 'data-atl': 'evidence-field', 'data-key': row.key },
+      h('span', { 'data-atl': 'evidence-field-label' }, EVIDENCE_QUESTIONS[index]),
+      h('textarea', {
+        rows: 2,
+        value: row.answer,
+        placeholder: 'What actually happened, in one or two sentences.',
+        'aria-label': EVIDENCE_QUESTIONS[index],
+        onChange: (event) => update(index, { answer: event.target.value }),
+      }),
+      h('input', {
+        value: row.artifact,
+        placeholder: 'evidence/' + row.key + '.md (optional)',
+        'aria-label': 'Artifact for ' + EVIDENCE_QUESTIONS[index],
+        onChange: (event) => update(index, { artifact: event.target.value }),
+      }))),
+    h('div', { 'data-atl': 'evidence-form-actions' },
+      h('button', { type: 'button', 'data-atl': 'evidence-save', 'data-emphasis': 'primary', disabled: busy, onClick: () => { void save(); } },
+        busy ? 'Saving\u2026' : 'Save & run check'),
+      onDone ? h('button', { type: 'button', 'data-atl': 'evidence-cancel', onClick: onDone }, 'Cancel') : null),
+  );
+}
+
 function TrustTabBody(props) {
   const snapshot = useSnapshot(props.sessionId);
   const info = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
@@ -1074,25 +1181,36 @@ function TrustTabBody(props) {
   const [allRungs, setAllRungs] = useState(false);
   const [openRow, setOpenRow] = useState(null);
   const [receiptText, setReceiptText] = useState('');
+  const [recording, setRecording] = useState(false);
   if (!snapshot) return null;
   const verdict = verdictOf(snapshot);
   const rung = rungOf(snapshot);
   const trust = snapshot.trustTab && typeof snapshot.trustTab === 'object' ? snapshot.trustTab : null;
+  // The ladder is the workspace's earned autonomy; a receipt is "this
+  // session's" only when this session selected it (recorded or /trust).
+  const selectedBySession = !trust || trust.selectedBySession !== false;
   const questions = questionsOf(snapshot);
   const ladder = trust && Array.isArray(trust.ladder) && trust.ladder.length > 0
     ? trust.ladder
     : RUNG_NAMES.map((label, level) => ({ level, label: 'L' + level, name: label, earned: level <= rung.level, why: level === rung.level ? 'you are here' : 'held' }));
   const receipts = trust && Array.isArray(trust.receipts) ? trust.receipts : [];
   const itemId = requested || (verdict && verdict.itemId ? String(verdict.itemId) : '');
+  // Re-sit and Receipt are operations on a receipt. With none selected there is
+  // nothing to re-run or open, so the tab shows an empty state instead of two
+  // controls that can only fail.
+  const canAct = Boolean(itemId);
+  // No item means no gate and no receipt: the form is the only useful thing on
+  // the tab, so it opens itself. With an item it stays behind the header button.
+  const showForm = recording || !canAct;
   const running = recheckRunning(snapshot);
   const status = verdict ? String(verdict.status) : 'missing';
   const missing = questions.filter((q) => q && q.status === 'missing');
-  const nextLevel = Math.min(7, rung.level + 1);
+  const nextLevel = Math.min(5, rung.level + 1);
   const nextLabel = 'L' + nextLevel;
   // The class ceiling is a rung number. Below it the next rung is available;
   // at it the ceiling is what holds the next rung. The cap name alone cannot
   // tell those apart because it stays 'class' unless a stricter binding wins.
-  const ceiling = Number.isFinite(rung.ceiling) ? rung.ceiling : 7;
+  const ceiling = Number.isFinite(rung.ceiling) ? rung.ceiling : 5;
   const capWords = { context: 'the evidence scope', freshness: 'freshness', irreversibility: 'irreversibility' };
   const statement = status === 'stale'
     ? rung.label + ' earned. ' + nextLabel + ' lapsed with the tree.'
@@ -1100,7 +1218,7 @@ function TrustTabBody(props) {
       ? rung.label + ' earned. The last re-sit failed.'
       : missing.length > 0
         ? rung.label + ' earned. ' + nextLabel + ' needs ' + missing.length + ' more proof' + (missing.length === 1 ? '' : 's') + '.'
-        : rung.level >= 7
+        : rung.level >= 5
           ? rung.label + ' earned. This is the top rung.'
           : rung.label + ' earned. ' + (nextLevel > ceiling
             ? nextLabel + ' is held by the task-class ceiling.'
@@ -1125,14 +1243,29 @@ function TrustTabBody(props) {
     verdict && verdict.treeHash ? 'tree ' + String(verdict.treeHash) : '',
     recordedClock ? 'recorded ' + recordedClock : (verdict && Number.isFinite(verdict.ageDays) ? verdict.ageDays + 'd ago' : ''),
   ].filter(Boolean).join(' \u00B7 ');
+  // Only a verdict with an item is a receipt. A bare L0 verdict has itemId null
+  // and must not render a phantom "null · 0 of 5" row.
+  const receiptRows = receipts.length > 0
+    ? receipts
+    : (verdict && verdict.itemId ? [{ itemId: String(verdict.itemId), ok: status === 'verified', passed: verdict.passed, total: verdict.total, updatedAt: verdict.recordedAt }] : []);
   return h('div', { 'data-atl': 'trust-tab', 'data-item': itemId || undefined },
     h('div', { 'data-atl': 'trust-head' },
       h('div', null,
         h('div', { 'data-atl': 'trust-title' }, 'Trust'),
-        h('div', { 'data-atl': 'trust-sub' }, 'Feedback loop \u00B7 this session')),
-      h('button', {
-        type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
-      }, running ? 'Re-sitting\u2026' : 'Re-sit test'),
+        h('div', { 'data-atl': 'trust-sub' }, 'Feedback loop \u00B7 this workspace')),
+      h('div', { 'data-atl': 'trust-actions' },
+        canAct
+          ? h('button', {
+              type: 'button', 'data-atl': 'evidence-open', 'data-emphasis': 'ghost',
+              onClick: () => setRecording((value) => !value),
+            }, recording ? 'Hide form' : 'Record evidence')
+          : null,
+        canAct && selectedBySession
+          ? h('button', {
+              type: 'button', 'data-atl': 'recheck-button', 'data-emphasis': 'primary', disabled: running, onClick: recheck,
+            }, running ? 'Re-verifying\u2026' : 'Re-verify evidence')
+          : null,
+      ),
     ),
     h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-statement' }, statement),
@@ -1140,7 +1273,7 @@ function TrustTabBody(props) {
       h('div', { 'data-atl': 'ladder' },
         ...visible.map((entry) => {
           const level = Number.isFinite(entry.level) ? entry.level : 0;
-          const name = entry.name || RUNG_NAMES[Math.max(0, Math.min(7, level))];
+          const name = entry.name || RUNG_NAMES[Math.max(0, Math.min(5, level))];
           const isCurrent = level === rung.level;
           const isNext = level === nextLevel && !isCurrent;
           // The store already words the next row ("next \u00B7 class ceiling", "next \u00B7 1 missing"); trust it.
@@ -1149,17 +1282,30 @@ function TrustTabBody(props) {
           return h('div', { key: 'ladder-' + level, 'data-atl': 'ladder-row', 'data-state': isCurrent ? 'earned' : isNext ? 'next' : 'held' },
             h('b', null, 'L' + level), h('span', { 'data-atl': 'ladder-name' }, name), h('span', { 'data-atl': 'ladder-meta' }, meta));
         }),
-        h('button', { type: 'button', 'data-atl': 'ladder-more', onClick: () => setAllRungs((value) => !value) }, allRungs ? 'Show less' : 'Show all 8 rungs'),
+        h('button', { type: 'button', 'data-atl': 'ladder-more', onClick: () => setAllRungs((value) => !value) }, allRungs ? 'Show less' : 'Show all 6 rungs'),
       ),
       reason ? h('div', { 'data-atl': 'trust-why' }, reason) : null,
     ),
-    h('div', { 'data-atl': 'trust-block' },
+    showForm
+      ? h(EvidenceForm, {
+          itemId: selectedBySession ? itemId : '',
+          questions: selectedBySession ? questions : [],
+          sessionId: props.sessionId,
+          onDone: canAct ? () => setRecording(false) : undefined,
+        })
+      : null,
+    canAct && !selectedBySession ? h('div', { 'data-atl': 'trust-block' },
+      h('div', { 'data-atl': 'trust-section-title' }, 'No receipt selected in this session'),
+      h('p', { 'data-atl': 'receipt-empty' }, 'The ladder is the workspace\u2019s. Pick a receipt below to work on it here, or record evidence.'),
+    ) : null,
+    canAct && selectedBySession ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-head' },
         h('div', { 'data-atl': 'trust-section-title' }, 'Receipt ' + itemId),
         h('button', { type: 'button', 'data-atl': 'open-receipt-button', 'data-emphasis': 'ghost', onClick: openReceipt }, receiptText ? 'Hide' : 'Receipt'),
       ),
-      h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
-      ...questions.map((question, index) => {
+      h(React.Fragment, null,
+            h('div', { 'data-atl': 'receipt-meta', title: receiptMeta }, receiptMeta),
+            ...questions.map((question, index) => {
         const state = proofState(question);
         const missingIndex = questions.findIndex((q) => q && q.status === 'missing');
         const activeRow = openRow === null ? (missingIndex >= 0 ? missingIndex : -1) : openRow;
@@ -1186,13 +1332,13 @@ function TrustTabBody(props) {
             state !== 'ok' && state !== 'verified' ? h('button', { type: 'button', 'data-atl': 'run-it', onClick: recheck }, 'Run it') : null,
           ) : null,
         );
-      }),
-      h(ValidTrack, { verdict, status, explain: true }),
+            }),
+            h(ValidTrack, { verdict, status, explain: true })),
       receiptText ? h(ReceiptView, { text: receiptText, onClose: () => setReceiptText('') }) : null,
-    ),
-    h('div', { 'data-atl': 'trust-block' },
+    ) : null,
+    receiptRows.length > 0 ? h('div', { 'data-atl': 'trust-block' },
       h('div', { 'data-atl': 'trust-section-title' }, 'Receipts'),
-      ...(receipts.length > 0 ? receipts : (verdict ? [{ itemId: String(verdict.itemId), ok: status === 'verified', passed: verdict.passed, total: verdict.total, updatedAt: verdict.recordedAt }] : [])).slice(0, 5).map((receipt, index) => {
+      ...receiptRows.slice(0, 5).map((receipt, index) => {
         const fullId = String(receipt && receipt.itemId ? receipt.itemId : '');
         const shortId = fullId.length > 18 ? fullId.slice(0, 17) + '\u2026' : fullId;
         const passed = Number.isFinite(receipt && receipt.passed) ? receipt.passed : (receipt && receipt.ok ? 5 : 4);
@@ -1204,13 +1350,19 @@ function TrustTabBody(props) {
         const meta = passed >= total
           ? [rungLabel, age !== null ? age + 'd ago' : ''].filter(Boolean).join(' \u00B7 ')
           : passed + ' of ' + total;
-        return h('div', { key: 'receipt-' + index, 'data-atl': 'receipt-row' },
+        return h('button', {
+          key: 'receipt-' + index,
+          type: 'button',
+          'data-atl': 'receipt-row',
+          title: 'Work on ' + fullId + ' in this session',
+          onClick: () => { void postAction({ action: 'select-item', itemId: fullId, sessionId: props.sessionId || null }); },
+        },
           h('span', { 'data-atl': 'receipt-id', title: fullId }, shortId),
           h('span', { 'data-atl': 'receipt-dots' }, ...Array.from({ length: total }, (_, i) => h('span', { key: i, 'data-atl': 'receipt-dot', 'data-on': i < passed ? '1' : '0' }))),
           h('span', { 'data-atl': 'receipt-meta' }, meta),
         );
       }),
-    ),
+    ) : null,
   );
 }
 
@@ -1359,7 +1511,7 @@ function BundleConfig(props) {
     h('div', { 'data-atl': 'plugin-card-copy' },
       h('div', null,
         h('span', { 'data-atl': 'plugin-card-title' }, 'Agent Trust Ladder'),
-        h('span', { 'data-atl': 'plugin-card-version' }, '0.9 \u00B7 local'),
+        h('span', { 'data-atl': 'plugin-card-version' }, (typeof __ATL_VERSION__ !== 'undefined' ? __ATL_VERSION__ : 'dev') + ' \u00B7 local'),
       ),
       h('div', { 'data-atl': 'plugin-card-desc' }, 'Earned autonomy per agent and path. Verdicts in chat, gates through the host approval card, evidence on diffs (stretch).'),
     ),
@@ -1421,11 +1573,18 @@ export function apply(ctx) {
   contribute(ctx, 'conversation.approval.detail', { priority: -1 }, ApprovalDetail);
   // R04/R06: the gate chip and the /verify chip in the composer's left seat.
   contribute(ctx, 'conversation.input.left', { id: PACKAGE + '/gate', order: 10 }, GateChip);
+  // Deterministic opener: the composer seat renders even when no command row does.
+  contribute(ctx, 'conversation.input.left', { id: PACKAGE + '/trust-auto', order: 999 }, (props) => h(TrustAutoOpen, { ...props, ctx }));
+  contribute(ctx, 'conversation.input.left', { id: PACKAGE + '/trust-open', order: 25 }, (props) => h('button', {
+    type: 'button', 'data-atl': 'trust-open-chip',
+    style: { border: '1px solid currentColor', borderRadius: 8, padding: '2px 8px', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer' },
+    onClick: () => openTrustTab(ctx, null),
+  }, 'Trust'));
   contribute(ctx, 'conversation.input.left', { id: PACKAGE + '/verify', order: 20 }, VerifyChip);
   // R09/R20: the recheck strip and the host Toast.
   contribute(ctx, 'conversation.input.dock', { id: PACKAGE + '/recheck', order: 0 }, RecheckDock);
   // R15/R16/R17/R18: the Trust section, its count, and the panel indicator.
-  contribute(ctx, 'conversation.session.panel.section', { id: SECTION_ID, order: 100, label: () => 'Trust' }, TrustSection);
+  contribute(ctx, 'conversation.session.panel.section', { id: SECTION_ID, order: 100, label: () => 'Trust' }, (props) => h(TrustSection, { ...props, ctx }));
   contribute(ctx, 'conversation.session.panel.section.actions', { key: SECTION_ID }, SectionCount);
   contribute(ctx, 'conversation.session.panel.indicator', { id: PACKAGE + '/panel', order: 30 }, PanelIndicator);
   // R23: command rows (keyed by command name; the trust command opens R24's tab).

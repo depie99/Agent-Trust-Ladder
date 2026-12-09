@@ -163,13 +163,14 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.sessionId, "s1");
 
     assert.deepEqual(snapshot.rung, {
-      level: 3,
-      cap: "class",
+      level: 2,
+      cap: "self-attested",
       ceiling: 3,
-      label: "L3",
+      label: "L2",
       boundBy: snapshot.rung.boundBy,
     });
-    assert.match(snapshot.rung.boundBy, /ceiling/);
+    assert.match(snapshot.rung.boundBy, /self-attested/);
+    assert.equal(snapshot.verdict.verified, false, "self-recorded answers are disclosed as not verifier-backed");
 
     assert.equal(snapshot.verdict.itemId, "T-002");
     assert.equal(snapshot.verdict.title, "runtime/forms/**");
@@ -186,17 +187,17 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.receipt.itemId, "T-002");
     assert.match(snapshot.receipt.href, /^\/api\/atl\/trust\/receipt\?item=T-002$/);
     assert.equal(snapshot.trustTab.itemId, "T-002");
-    assert.equal(snapshot.trustTab.ladder.length, 8);
-    assert.equal(snapshot.trustTab.ladder[0].label, "L7");
-    assert.equal(snapshot.trustTab.ladder[7].label, "L0");
-    assert.deepEqual(snapshot.trustTab.ladder[7].earned, true);
+    assert.equal(snapshot.trustTab.ladder.length, 6);
+    assert.equal(snapshot.trustTab.ladder[0].label, "L5");
+    assert.equal(snapshot.trustTab.ladder[5].label, "L0");
+    assert.deepEqual(snapshot.trustTab.ladder[5].earned, true);
     assert.deepEqual(snapshot.trustTab.ladder[0].earned, false);
     assert.equal(snapshot.trustTab.receipts.length, 1);
     assert.equal(snapshot.trustTab.receipts[0].itemId, "T-002");
     assert.equal(snapshot.trustTab.receipts[0].ok, true);
-    // Nothing is missing; the next rung L4 is held by the feature_work ceiling,
-    // and the why-not list says exactly that instead of inventing a gap.
-    assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: the feature_work task-class ceiling is L3" }]);
+    // Nothing is missing; the next rung L3 is held by self-attested evidence
+    // (no verifier has run), and the why-not list says exactly that.
+    assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: self-attested cap at L2" }]);
 
     assert.equal(snapshot.config.surfaces.length, 5);
     assert.deepEqual(snapshot.config.surfaces.map(function (surface) { return surface.id; }),
@@ -225,7 +226,7 @@ test("stale evidence caps the rung at L2 (freshness) and marks every question st
     assert.equal(snapshot.trustTab.whyNot.length, 1, "one deduplicated reason row");
     assert.equal(snapshot.trustTab.whyNot[0].status, "stale");
     assert.match(snapshot.trustTab.whyNot[0].text, /Lapsed: 5 answers/);
-    assert.equal(snapshot.trustTab.ladder[4].why, "next \u00b7 5 stale");
+    assert.equal(snapshot.trustTab.ladder[2].why, "next \u00b7 5 stale");
   } finally {
     cleanup(root);
   }
@@ -252,7 +253,7 @@ test("a running recheck projects its job id, label, percent and the R19 progress
     assert.equal(snapshot.jobs.length, 1);
     assert.equal(snapshot.jobs[0].progressLine, "atl verify T-002 \u00b7 61%");
     assert.equal(snapshot.sessionMarker.idle, false);
-    assert.equal(formatStatusLine(snapshot), "atl: L3 \u00b7 verifying 61%");
+    assert.equal(formatStatusLine(snapshot), "atl: L2 \u00b7 verifying 61%");
   } finally {
     cleanup(root);
   }
@@ -355,8 +356,9 @@ test("command formatting keeps the exact product strings and the cap that bound 
   try {
     await seed({ root: root });
     const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: NOW + 8 * DAY });
-    const report = formatTrustReport(snapshot, { openTab: true });
-    assert.match(report.split("\n")[0], /^Opened the Trust tab\. No model message was created\.$/);
+    const report = formatTrustReport(snapshot);
+    assert.match(report.split("\n")[0], /^ATL trust - rung L[0-5]/);
+    assert.doesNotMatch(report, /Opened the Trust tab/);
     assert.match(report, /ATL trust - rung L2 - bound by freshness/);
     assert.match(report, /T-002 - stale - 0\/5 - gate: none - session s1/);
     assert.equal(formatVerifyText(snapshot, "T-002"), "Re-running receipt T-002 on the current tree as a job.");
@@ -379,4 +381,70 @@ test("command formatting keeps the exact product strings and the cap that bound 
   } finally {
     cleanup(root);
   }
+});
+
+test("a receipt is this session's only when this session selected it", function () {
+  const state = { items: { "T-002": record({ ts: NOW }) } };
+  const events = [{ type: "select", item: "T-002", ts: NOW, payload: { session: "s1" } }];
+  const mine = buildSnapshot({ state: state, events: events, now: NOW, sessionId: "s1", healthy: true });
+  const other = buildSnapshot({ state: state, events: events, now: NOW, sessionId: "s2", healthy: true });
+  const sessionless = buildSnapshot({ state: state, events: events, now: NOW, sessionId: null, healthy: true });
+  assert.equal(mine.trustTab.itemId, "T-002");
+  assert.equal(mine.trustTab.selectedBySession, true);
+  assert.equal(other.trustTab.itemId, "T-002", "the workspace's latest receipt is still shown");
+  assert.equal(other.trustTab.selectedBySession, false, "but it is not this session's");
+  assert.equal(sessionless.trustTab.selectedBySession, false);
+});
+
+test("a written toast stays in the session that wrote it", function () {
+  const state = { items: { "T-002": record({ ts: NOW }) } };
+  const events = [{
+    type: "toast",
+    item: null,
+    ts: NOW,
+    payload: { text: "ATL trust - rung L3", tone: "success", session: "s1" },
+  }];
+  const mine = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: "s1", healthy: true });
+  const other = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: "s2", healthy: true });
+  const sessionless = buildSnapshot({ state: state, events: events, now: NOW + 10, sessionId: null, healthy: true });
+  assert.equal(mine.toast.text, "ATL trust - rung L3");
+  assert.equal(other.toast, null, "a session-bound read does not inherit another session's toast");
+  assert.equal(sessionless.toast.text, "ATL trust - rung L3", "the unbound tab still shows the latest toast");
+  const expired = buildSnapshot({ state: state, events: events, now: NOW + 4000, sessionId: "s1", healthy: true });
+  assert.equal(expired.toast, null, "the toast still ages out");
+});
+
+test("the top rung reports no cap holding a next rung", function () {
+  const state = { items: { "T-500": record({ id: "T-500", ts: NOW, rung: "L5" }) } };
+  // Verifier-backed evidence: a passing verifier recheck covers the answers, so
+  // the lane shows the stored rung instead of the self-attested L2 cap.
+  const events = [{
+    type: "recheck-end", item: "T-500", ts: NOW,
+    payload: { ok: true, verified: true, treeHash: "a".repeat(40) },
+  }];
+  const heldLine = function (snapshot) {
+    return snapshot.trustTab.whyNot.some(function (line) {
+      return /^Held:/.test(String(line && line.text !== undefined ? line.text : line));
+    });
+  };
+  // docs_and_examples is the only task class whose ceiling is L5.
+  const top = buildSnapshot({
+    state: state, events: events, now: NOW, sessionId: "s1", healthy: true,
+    config: { taskClass: "docs_and_examples" },
+  });
+  assert.equal(top.rung.level, 5);
+  assert.equal(
+    heldLine(top), false,
+    "an L5 lane has no next rung for a cap to hold: " + JSON.stringify(top.trustTab.whyNot)
+  );
+  // Below a real ceiling the same wording must still explain what holds it.
+  const held = buildSnapshot({
+    state: state, events: events, now: NOW, sessionId: "s1", healthy: true,
+    config: { taskClass: "feature_work" },
+  });
+  assert.equal(held.rung.level, 3);
+  assert.equal(
+    heldLine(held), true,
+    "an L3 lane under the feature_work ceiling names the cap: " + JSON.stringify(held.trustTab.whyNot)
+  );
 });
