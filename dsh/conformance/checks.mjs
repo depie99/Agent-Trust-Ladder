@@ -98,7 +98,7 @@ const COLOUR_CONTEXT = /colou?r|background|border|fill|stroke|shadow|gradient|ac
 export const ROW_CONTRACT = Object.freeze([
   { row: 'R01', element: 'Verdict card', verdict: 'EXACT', kind: ['WEB-DOM'], absent: false, live: 'R01' },
   { row: 'R02', element: 'Turn tail line in the action row', verdict: 'ADJUST', kind: ['WEB-DOM'], absent: false, live: 'R02' },
-  { row: 'R03', element: "Verdict 'Re-sit test' / 'Open receipt'", verdict: 'EXACT', kind: ['WEB-DOM'], absent: false, live: 'R03' },
+  { row: 'R03', element: "Verdict 'Re-verify evidence' / 'Open receipt'", verdict: 'EXACT', kind: ['WEB-DOM'], absent: false, live: 'R03' },
   { row: 'R04', element: 'ATL gate badge', verdict: 'ADJUST', kind: ['WEB-DOM', 'ABSENT'], absent: false, live: 'R04' },
   { row: 'R05', element: 'Host permission menu', verdict: 'EXACT', kind: ['HOST'], absent: false, live: 'R05' },
   { row: 'R06', element: '@@BT@@/verify T-002@@BT@@ chip', verdict: 'EXACT', kind: ['WEB-DOM'], absent: false, live: 'R06' },
@@ -328,7 +328,7 @@ const absent = (re, note) => rule('absent', { re, note })
 const ROWS = [
   /* R01 */ { ...ROW_CONTRACT[0], static: [present(/conversation\.chat\.turnTail/, 'turnTail registration'), absent(/conversation\.chat\.node/, 'chat.node registration'), present(/data-atl="verdict-line"/, 'one-line verdict data-atl marker'), present(/latestTurnNumber/, 'latest-turn-only gate'), present(/Open trust tab/, 'line links to the Trust tab'), present(/evidence-row/, 'evidence rows (tab card)')] },
   /* R02 */ { ...ROW_CONTRACT[1], static: [present(/No changes · nothing to verify/, 'stopped-turn turnTail line'), absent(/conversation\.chat\.assistant-actions/, 'assistant-actions registration'), present(/data-atl="card-summary"/, 'card summary carrier')] },
-  /* R03 */ { ...ROW_CONTRACT[2], static: [present(/data-atl="card-actions"/, 'card action row'), present(/data-atl="open-receipt-button"/, 'Open receipt button'), present(/data-atl="recheck-button"/, 'Recheck button'), present(/'Re-sit test'/, 'single action label "Re-sit test"'), present(/data-atl="spinner"/, 'inline progress'), present(/ctx\.jobs|jobs\.start/, 'ctx.jobs start'), present(/--dsw-alias-state-done-primary/, 'accent primary token')] },
+  /* R03 */ { ...ROW_CONTRACT[2], static: [present(/data-atl="card-actions"/, 'card action row'), present(/data-atl="open-receipt-button"/, 'Open receipt button'), present(/data-atl="recheck-button"/, 'Recheck button'), present(/'Re-verify evidence'/, 'single action label "Re-verify evidence"'), present(/data-atl="spinner"/, 'inline progress'), present(/ctx\.jobs|jobs\.start/, 'ctx.jobs start'), present(/--dsw-alias-state-done-primary/, 'accent primary token')] },
   /* R04 */ { ...ROW_CONTRACT[3], static: [present(/ATL gate · /, 'ATL gate chip label'), present(/data-atl="gate-chip"/, 'gate chip marker'), present(/conversation\.input\.left/, 'input.left registration'), absent(/permission-presets|presetOptions|addPreset/, 'permission-picker additions')] },
   /* R05 */ { ...ROW_CONTRACT[4], static: [absent(/permission-presets|presetOptions|addPreset|Read Only \/ Workspace Write/, 'host permission menu additions')] },
   /* R06 */ { ...ROW_CONTRACT[5], static: [present(/data-atl="verify-chip"/, 'verify chip marker'), present(/\/verify/, '/verify command'), present(/conversation\.input\.left/, 'input.left registration')] },

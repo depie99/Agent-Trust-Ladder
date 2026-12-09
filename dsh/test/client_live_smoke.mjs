@@ -280,7 +280,7 @@ async function run() {
       const position = permission && chip ? permission.compareDocumentPosition(chip) : 0;
       return { text: chip ? (chip.textContent || '').trim() : null, after: Boolean(position && (position & Node.DOCUMENT_POSITION_FOLLOWING)), permissionPresent: Boolean(permission) };
     });
-    record('R04', /^ATL gate \u00B7 L[0-7]$/.test(String(gate.text || '')) && gate.after, gate);
+    record('R04', /^ATL gate \u00B7 L[0-5]$/.test(String(gate.text || '')) && gate.after, gate);
 
     // R03: receipt + recheck controls; open the receipt detail through the route.
     const receiptOpen = await (async () => {

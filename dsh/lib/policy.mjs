@@ -1,14 +1,20 @@
 // ============================================================================
-// ATL policy (P2): task classes, rungs L0-L7, and caps.
+// ATL policy (P2): task classes, the DSH L0-L5 enforcement ceiling, and caps.
 //
 // Sources (frozen):
-//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: levels L0-L7,
+//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: canonical levels L0-L7,
 //     conservative task-class ceilings, advancement/downgrade rules.
 //   - docs/dsh-trust-surfaces.md: rung {level, cap, label, boundBy};
 //     stale evidence caps at L2 (freshness).
 //
 // Dependency-free: Node 22 stdlib only. No DSH imports.
 // ============================================================================
+
+// The canonical ATL ladder has L0-L7. DSH alpha.4 exposes and enforces L0-L5.
+// Keep this boundary explicit so a legacy L6/L7 record is retained as history,
+// then conservatively clamped when it is evaluated by this host adapter.
+export var CANONICAL_MAX_LEVEL = 7;
+export var ENFORCED_MAX_LEVEL = 5;
 
 var LEVEL_ROWS = [
   { level: 0, label: "L0", name: "Assist", capability: "Explain, search, draft, suggest edits", evidence: "Human inspects every output", limit: "No independent change claim" },
@@ -17,8 +23,6 @@ var LEVEL_ROWS = [
   { level: 3, label: "L3", name: "Behavior verifier", capability: "Prove accepted behavior project-specifically", evidence: "Acceptance examples mapped to credible checks; evidence packet", limit: "No authority to change intent/policy" },
   { level: 4, label: "L4", name: "Bounded investigator", capability: "Investigate defects/changes across one bounded context", evidence: "Reproducible diagnosis, impact analysis, review, regression evidence", limit: "No unsafe cross-boundary or production action" },
   { level: 5, label: "L5", name: "Coordinated delivery", capability: "Coordinate isolated workers on a bounded plan", evidence: "Ownership, integration evidence, independent review", limit: "Shared assumptions are not independent verification" },
-  { level: 6, label: "L6", name: "Bounded automation", capability: "Repeatable low-risk outer loop", evidence: "Retry/time limits, stop gates, rollback, monitoring, repeated success", limit: "No unbounded retries or irreversible actions" },
-  { level: 7, label: "L7", name: "Selective autonomy", capability: "Complete designated low-risk classes under policy", evidence: "Sustained audited history, reliable verification, rollback evidence, owner approval", limit: "Never blanket autonomy" },
 ];
 
 export var LEVELS = Object.freeze(LEVEL_ROWS.map(function (row) { return Object.freeze(Object.assign({}, row)); }));
@@ -40,6 +44,7 @@ export var FRESHNESS_CAP = 2;        // stale evidence caps at L2
 export var IRREVERSIBILITY_CAP = 1;  // irreversible actions are not delegated
 export var CONTEXT_CAP = 2;          // evidence scoped to another path caps at L2
 export var OUT_OF_SCOPE_CAP = 1;     // changes outside the workspace are L1
+export var SELF_ATTESTED_CAP = 2;    // self-attested evidence (no verifier ran) caps at L2
 export var EDIT_REQUIRED_LEVEL = 3;  // "Rowan needs L3 to edit runtime/forms/validate.ts"
 export var COMMAND_REQUIRED_LEVEL = 2;
 
@@ -66,16 +71,18 @@ var TASK_CLASS_RULES = [
 
 // Parse a rung value ("L3", 3) into a level number; null when absent/invalid.
 export function parseLevel(rung) {
-  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= 7 ? rung : null;
+  // Older records may hold L6/L7. Preserve their meaning as legacy input while
+  // clamping the evaluated DSH rung to its currently enforced ceiling.
+  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= CANONICAL_MAX_LEVEL ? Math.min(ENFORCED_MAX_LEVEL, rung) : null;
   if (typeof rung !== "string") return null;
   var match = /^l?\s*([0-7])$/i.exec(rung.trim());
-  return match ? Number(match[1]) : null;
+  return match ? Math.min(ENFORCED_MAX_LEVEL, Number(match[1])) : null;
 }
 
 export function labelForLevel(level) {
   var value = Number(level);
-  if (!Number.isInteger(value) || value < 0 || value > 7) return null;
-  return "L" + value;
+  if (!Number.isInteger(value) || value < 0) return null;
+  return "L" + Math.min(ENFORCED_MAX_LEVEL, value);
 }
 
 export function classCeiling(taskClass) {
@@ -198,9 +205,11 @@ function contextBinding(record, options) {
   return null;
 }
 
-// rungFor({ record, status, taskClass, path, root, irreversible })
+// rungFor({ record, status, taskClass, path, root, irreversible, selfAttested })
 // record is the P1 ledger item (rung/cap/by/title/scope); status is the frozen
-// verdict status ("verified"|"stale"|"failed"|"pending"|"none").
+// verdict status ("verified"|"stale"|"failed"|"pending"|"none"). selfAttested
+// marks verified-status evidence that no verifier has backed; it caps at L2,
+// because the agent cannot certify its own work past the command tier.
 // Returns the frozen rung projection { level, cap, label, boundBy } plus the
 // assessed level and class ceiling used to derive it.
 export function rungFor(options) {
@@ -213,7 +222,7 @@ export function rungFor(options) {
   // exactly that case: the evidence is verified now even though the last
   // recording stored a lower rung.
   var explicitAssessed = Number.isInteger(input.assessed) && input.assessed >= 0 && input.assessed <= 7
-    ? input.assessed
+    ? Math.min(5, input.assessed)
     : null;
   var assessed = explicitAssessed !== null
     ? explicitAssessed
@@ -226,6 +235,9 @@ export function rungFor(options) {
   if (context) candidates.push(context);
   if (input.irreversible) {
     candidates.push({ cap: "irreversibility", value: IRREVERSIBILITY_CAP, detail: "irreversible action" });
+  }
+  if (input.selfAttested === true) {
+    candidates.push({ cap: "self-attested", value: SELF_ATTESTED_CAP, detail: "self-attested evidence - no verifier has run" });
   }
   var binding = candidates[0];
   for (var i = 1; i < candidates.length; i += 1) {

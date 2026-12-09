@@ -226,8 +226,19 @@ only when the host schema rejects the value.
 **Verification semantics.** A recheck with `verifyCommand` set runs that command. Stale answers are
 re-bound to the current tree only after it exits 0, and all five answers must still be present and
 fresh. With no command the recheck is evidence-only: it never re-records a stale answer and stale
-evidence blocks promotion. This is the default fail-closed posture; set `verifyCommand` (for
-example `node --test`) so a re-sit actually runs the project checks.
+evidence blocks promotion. Evidence-only and self-recorded answers are **self-attested**: they pass
+the freshness check but cap the rung at L2 (`policy.SELF_ATTESTED_CAP`) — enough for commands,
+never for the edit rung. The projection stamps such verdicts `verified: false`; a recheck is
+verifier-backed (and can earn L3) only when a real verifier passed and its receipt still covers
+every fresh answer — answers re-recorded after that recheck fall back to self-attested. This is the
+default fail-closed posture; set `verifyCommand` (for example `node --test`) so a re-sit actually
+runs the project checks.
+
+**Command gating.** The gate covers `action === "command"` as well as edits: a command needs L2
+(`policy.COMMAND_REQUIRED_LEVEL`), read-only tools stay a passthrough, and a command classified
+irreversible (`git reset --hard`, `rm -rf`, force-push, …) is held by the irreversibility cap at L1
+no matter what evidence exists — a person approves it once in the card. The ask names the command;
+before this gate, commands were classified and then ignored.
 
 **Fail-quiet rendering.** The card renders `null` unless the snapshot is healthy (`snapshot.healthy === true`);
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
