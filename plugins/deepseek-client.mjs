@@ -81,22 +81,22 @@ export function AtlPanel() {
     setBusy(true);
     openProject('').then(result => { if (result.id !== attachedId || result.nativePanel !== attachedPresentation) setPanel(result); }).catch(failure => { if (!recallPanel()) setError(failure.message); }).finally(() => { setBusy(false); setAuto(false); });
   }, []);
-  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', color: 'inherit', background: 'transparent', cursor: 'pointer' };
+  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', background: 'transparent', cursor: 'pointer' };
   if (panel) return h('section', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, padding: '8px 16px', flexShrink: 0 } }, h('strong', null, 'ATL'), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }, title: panel.project }, panel.project), h('button', { type: 'button', style: buttonStyle, onClick: () => { forgetPanel(); setPanel(null); setProject(''); setError(''); } }, 'Change project')),
     panel.nativePanel ? h(AtlTasksTab, { panel }) : h('iframe', { title: 'ATL Control Plane', src: new URL(`api/atl/view?id=${encodeURIComponent(panel.id)}`, document.baseURI).href, style: { border: 0, width: '100%', flex: 1, minHeight: 400 }, allow: 'clipboard-write' }));
   // First launch never sees the directory setup: the workspace opens itself.
   // The form remains only as the explicit "Change project" path and as the
   // fallback when automatic opening fails.
-  if (auto && !error) return h('section', { style: { maxWidth: 680, margin: '48px auto', padding: 24, color: 'inherit' } },
+  if (auto && !error) return h('section', { style: { maxWidth: 680, margin: '48px auto', padding: 24 } },
     h('h1', null, 'ATL Control Plane'),
     h('p', { style: { opacity: 0.75 } }, 'Opening your ATL workspace…'));
-  return h('section', { style: { maxWidth: 680, margin: '48px auto', padding: 24, color: 'inherit' } },
+  return h('section', { style: { maxWidth: 680, margin: '48px auto', padding: 24 } },
     h('h1', null, 'ATL Control Plane'),
     h('p', null, 'Plan work, review tasks and manage runs inside DeepSeek Harness.'),
     h('form', { onSubmit: open },
       h('label', { htmlFor: 'atl-project', style: { display: 'block', marginBottom: 8 } }, 'Host workspace'),
-      h('select', { id: 'atl-project', value: project, onChange: event => setProject(event.target.value), required: true, disabled: busy || !workspaces.length, style: { width: '100%', padding: 12, border: '1px solid currentColor', borderRadius: 8, background: 'transparent', color: 'inherit', font: 'inherit', marginBottom: 16 } }, ...workspaces.map(item => h('option', { key: item.id, value: item.path }, `${item.title} — ${item.path}`))),
+      h('select', { id: 'atl-project', value: project, onChange: event => setProject(event.target.value), required: true, disabled: busy || !workspaces.length, style: { width: '100%', padding: 12, border: '1px solid currentColor', borderRadius: 8, background: 'transparent', font: 'inherit', marginBottom: 16 } }, ...workspaces.map(item => h('option', { key: item.id, value: item.path }, `${item.title} — ${item.path}`))),
       h('p', { style: { opacity: 0.75 } }, workspaces.length ? 'ATL opens a project registered in the host. Opening prepares ATL task state and starts no workers.' : 'Add a workspace in the host first, then reopen ATL.'),
       h('button', { type: 'submit', disabled: busy || !project, style: { ...buttonStyle, cursor: busy || !project ? 'not-allowed' : 'pointer', opacity: busy || !project ? 0.55 : 1 } }, busy ? 'Opening…' : 'Open workspace'),
       error ? h('p', { role: 'alert' }, error) : null));
@@ -184,7 +184,7 @@ function AtlConfig(ctx) {
   const options = binding
     ? [...(binding.builtin || []).filter(worker => worker.installed).map(worker => ({ id: worker.id, label: `${worker.label} (built-in)` })), ...(binding.providers || []).map(provider => ({ id: provider.id, label: `${provider.label || provider.id}${provider.ready === false ? ' (not ready)' : ''}` }))]
     : [];
-  return h('section', { style: { padding: 20, color: 'inherit' } },
+  return h('section', { style: { padding: 20 } },
     h('h2', null, 'ATL plugin'),
     h('p', null, 'Choose which ATL surfaces appear in this host. Everything is off until you enable it; the plugin tools and slash commands stay available.'),
     h('fieldset', { style: { border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', borderRadius: 8, padding: 12, margin: '0 0 16px' } },
@@ -219,6 +219,17 @@ function AtlConfig(ctx) {
     report ? h('ul', { 'aria-label': 'ATL host integration status' }, ...items.map(([name, value]) => h('li', { key: name }, h('strong', null, `${name}: `), value))) : null);
 }
 
+function registerTasksOpener(ctx) {
+  const sidebar = optionalClientService(ctx, 'sidebarRight');
+  if (!sidebar || typeof sidebar.openTab !== 'function') return;
+  const style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', cursor: 'pointer', opacity: 0.72 };
+  const icon = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+    h('path', { d: 'M3 4h10M3 8h10M3 12h6' }));
+  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+    name: 'conversation.input.left', id: '@depie99/atl-plugin/tasks-opener', order: 30,
+  }, () => h('button', { type: 'button', 'aria-label': 'Open ATL Tasks', title: 'Open the ATL Tasks tab', onClick: () => sidebar.openTab('atl-tasks'), style }, icon)));
+}
+
 function AtlTasksTab(ctx) {
   const nativePanel = optionalClientService(ctx, 'panel');
   const [state, setState] = useState({ loading: true, error: '', tasks: [] });
@@ -241,7 +252,7 @@ function AtlTasksTab(ctx) {
         const envelope = await response.json();
         if (!response.ok) throw new Error(envelope.error || `ATL snapshot failed (${response.status})`);
         const payload = nativePanel ? null : JSON.parse(atob(envelope.body || 'e30='));
-        const tasks = nativePanel ? envelope.tasks : Object.values(payload.snapshot?.state?.tasks || payload.snapshot?.tasks || {});
+        const tasks = nativePanel ? envelope.tasks : Object.values(payload.state?.tasks || payload.snapshot?.state?.tasks || payload.snapshot?.tasks || {});
         if (!Array.isArray(tasks)) throw new Error('ATL did not return a task list.');
         if (!stopped) setState({ loading: false, error: '', tasks });
         failures = 0;
@@ -259,12 +270,12 @@ function AtlTasksTab(ctx) {
     void refresh();
     return () => { stopped = true; clearTimeout(timer); controller.abort(); document.removeEventListener('visibilitychange', visible); };
   }, [nativePanel?.id, nativePanel?.project]);
-  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', color: 'inherit', background: 'transparent', cursor: 'pointer' };
+  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '8px 14px', background: 'transparent', cursor: 'pointer' };
   const active = state.tasks.filter(task => !['done', 'archived', 'rejected'].includes(task.status));
-  return h('section', { style: { padding: 16, color: 'inherit', overflow: 'auto', maxHeight: '100%' }, 'aria-label': 'ATL task status' },
+  return h('section', { style: { padding: 16, overflow: 'auto', maxHeight: '100%' }, 'aria-label': 'ATL task status' },
     h('header', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('h2', { style: { flex: 1 } }, 'ATL Tasks'), nativePanel ? null : h('button', { type: 'button', onClick: () => ctx.layout.selectPanel(PANEL), style: buttonStyle }, 'Open task workspace')),
     state.loading ? h('p', { role: 'status' }, 'Loading tasks…') : null,
-    state.error ? h('p', { role: 'alert', style: { color: '#c44' } }, state.error) : null,
+    state.error ? h('p', { role: 'alert' }, state.error) : null,
     !state.loading && !state.error ? h('p', null, `${active.length} active · ${state.tasks.length - active.length} completed`) : null,
     h('ul', { style: { listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 } }, ...active.map(task => h('li', { key: task.id, style: { border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', borderRadius: 8, padding: 10 } }, h('strong', null, task.id), h('span', { style: { marginLeft: 8, opacity: .7 } }, task.status), h('div', { style: { marginTop: 4, overflowWrap: 'anywhere' } }, task.title || 'Untitled task')))),
     !state.loading && !state.error && !active.length ? h('p', null, 'No active tasks in this workspace.') : null);
@@ -289,14 +300,14 @@ function AtlApprovalCardBody({ proposal, decision, act, summary, fallback }) {
       setMessage(error?.message || 'The action failed.');
     } finally { setBusy(false); }
   };
-  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '6px 12px', color: 'inherit', background: 'transparent', cursor: busy || closed ? 'not-allowed' : 'pointer', opacity: busy || closed ? 0.55 : 1 };
+  const buttonStyle = { border: '1px solid currentColor', borderRadius: 8, padding: '6px 12px', background: 'transparent', cursor: busy || closed ? 'not-allowed' : 'pointer', opacity: busy || closed ? 0.55 : 1 };
   return h('div', { style: { display: 'grid', gap: 8 } },
     summary,
     h('p', { style: { margin: 0, opacity: 0.75 } }, `Task ${details.taskId}${details.note ? ` — ${details.note}` : ''}`),
     phase ? h('p', { role: 'status', style: { margin: 0 } }, `Host decision: ${phase}`) : null,
     h('label', { htmlFor: `atl-approve-note-${proposal.cardId}`, style: { display: 'grid', gap: 4 } },
       h('span', { style: { fontSize: 12, opacity: 0.75 } }, 'Optional note'),
-      h('input', { id: `atl-approve-note-${proposal.cardId}`, value: note, onChange: event => setNote(event.target.value), disabled: busy || closed, maxLength: 500, style: { padding: 8, border: '1px solid currentColor', borderRadius: 8, background: 'transparent', color: 'inherit', font: 'inherit' } })),
+      h('input', { id: `atl-approve-note-${proposal.cardId}`, value: note, onChange: event => setNote(event.target.value), disabled: busy || closed, maxLength: 500, style: { padding: 8, border: '1px solid currentColor', borderRadius: 8, background: 'transparent', font: 'inherit' } })),
     h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
       h('button', { type: 'button', onClick: () => run('approve'), disabled: busy || closed, style: buttonStyle }, phase === 'approved' ? 'Approved' : 'Approve'),
       h('button', { type: 'button', onClick: () => run('deny'), disabled: busy || closed, style: buttonStyle }, phase === 'denied' ? 'Denied' : 'Deny')),
@@ -347,19 +358,48 @@ async function captureMessage({ sessionId, messageId, kind, text }) {
 }
 
 const CAPTURE_KINDS = [['plan', 'Standard spec'], ['task', 'Quick task'], ['investigate', 'Bug investigation'], ['verify', 'Verification']];
-const captureIcon = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-  h('path', { d: 'M6 2.5h4.2L13 5.3v6.2a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z' }),
-  h('path', { d: 'M10.2 2.5v2.8H13' }),
-  h('path', { d: 'M7 8.4 10.6 4.8M8.2 4.8h2.6v2.6' }));
+const CAPTURE_STYLE_ID = 'atl-capture-styles';
 
-function SendToAtlAction({ sessionId, messageId, useChat }) {
+// One scoped stylesheet, ATL's palette with the host's own surface and ink so
+// the control belongs to both. Colour comes from the host token set only.
+function ensureCaptureStyles() {
+  if (typeof document === 'undefined' || document.getElementById(CAPTURE_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = CAPTURE_STYLE_ID;
+  style.textContent = [
+    '.atl-cap{--atl-accent:var(--dsw-alias-state-business-primary);--atl-accent-strong:var(--dsw-alias-button-primary-fill);--atl-accent-bg:var(--dsw-alias-bg-layer-2);position:relative;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}',
+        '.atl-cap-glyph{font-size:14px;font-weight:700;line-height:1}',
+    '.atl-cap-trigger{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;opacity:.72}',
+    '.atl-cap-trigger:hover,.atl-cap-trigger:focus-visible{background:var(--atl-accent-bg);color:var(--atl-accent);opacity:1;outline:none}',
+    '.atl-cap-trigger:focus-visible{box-shadow:0 0 0 2px var(--atl-accent)}',
+    '.atl-cap-menu{position:absolute;bottom:calc(100% + 6px);left:0;min-width:196px;padding:5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;box-shadow:0 12px 32px color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent);z-index:40}',
+    '.atl-cap-item{display:block;width:100%;text-align:start;padding:7px 10px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:12.5px;cursor:pointer}',
+    '.atl-cap-item:hover,.atl-cap-item:focus-visible{background:var(--atl-accent-bg);color:var(--atl-accent);outline:none}',
+    '.atl-cap-card{display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:6px 8px 6px 10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-inline-start:3px solid var(--atl-accent);border-radius:8px;color:var(--dsw-alias-label-primary);font-size:12px}',
+    '.atl-cap-main{display:flex;align-items:baseline;gap:8px;min-width:0}',
+    '.atl-cap-title{font-weight:600;color:var(--atl-accent)}',
+    '.atl-cap-kind{color:var(--dsw-alias-label-secondary);font-size:11.5px}',
+    '.atl-cap-id{color:var(--dsw-alias-label-secondary);font-size:10.5px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.atl-cap-actions{display:inline-flex;align-items:center;gap:8px}',
+    '.atl-cap-link{border:0;background:transparent;color:var(--atl-accent);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;padding:0}',
+    '.atl-cap-link:hover{color:var(--atl-accent-strong);text-decoration:underline}',
+    '.atl-cap-link.muted{color:var(--dsw-alias-label-tertiary);font-weight:400}',
+    '.atl-cap-hint{color:var(--dsw-alias-label-tertiary);font-size:10.5px}',
+    '.atl-cap-error{color:var(--dsw-alias-state-error-primary);font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  ].join('\n');
+  document.head.appendChild(style);
+}
+
+// The ATL mark, the same diamond the sidebar uses, so the action reads as ATL
+// rather than as a generic document glyph.
+const captureIcon = h('span', { className: 'atl-cap-glyph', 'aria-hidden': true }, '\u25C7');
+
+function SendToAtlAction({ sessionId, messageId, useChat, canOpenPanel, onOpenPanel }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
+  const [saved, setSaved] = useState(null);
   const [error, setError] = useState('');
   const text = typeof useChat === 'function' ? useChat(snapshot => {
-    // DSH 0.2.3-alpha.4 renders settled replies as `assistant-step` nodes and
-    // keeps their blocks under data.blocks; alpha.3 used `assistant`/blocks.
     for (const node of snapshot.nodes.values()) {
       const id = node.messageId || node.data?.messageId || node.data?.finalNode?.messageId;
       if (id !== messageId) continue;
@@ -370,42 +410,54 @@ function SendToAtlAction({ sessionId, messageId, useChat }) {
     return '';
   }) : '';
   if (!text) return null;
+  ensureCaptureStyles();
   const send = async (kind) => {
-    setOpen(false); setBusy(true); setError(''); setNote('');
+    setOpen(false); setBusy(true); setError(''); setSaved(null);
     try {
       const result = await captureMessage({ sessionId, messageId, kind, text });
-      setNote(result.existed ? 'Already saved' : 'Saved');
+      const label = CAPTURE_KINDS.find(([value]) => value === kind)?.[1] || kind;
+      setSaved({ id: result.draft.id, label, existed: result.existed });
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
-  const iconButton = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.4 : 0.72 };
-  return h('span', { style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 } },
+  return h('span', { className: 'atl-cap' },
     h('button', {
-      type: 'button', 'aria-label': 'Send to ATL', 'aria-haspopup': 'menu', 'aria-expanded': open,
+      type: 'button', className: 'atl-cap-trigger', 'aria-label': 'Send to ATL', 'aria-haspopup': 'menu', 'aria-expanded': open,
       title: 'Send this answer to ATL', disabled: busy, onClick: () => setOpen(value => !value),
       onKeyDown: event => { if (event.key === 'Escape') setOpen(false); },
-      style: iconButton,
-    }, busy ? h('span', { style: { fontSize: 11 } }, '…') : captureIcon),
-    open ? h('div', {
-      role: 'menu', 'aria-label': 'Send to ATL target',
-      style: { position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, minWidth: 168, padding: 4, border: '1px solid color-mix(in srgb, currentColor 22%, transparent)', borderRadius: 8, background: 'Canvas', color: 'CanvasText', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)', zIndex: 30 },
-    }, ...CAPTURE_KINDS.map(([value, label]) => h('button', {
-      key: value, role: 'menuitem', type: 'button', onClick: () => send(value),
-      style: { display: 'block', width: '100%', textAlign: 'start', padding: '6px 10px', border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit', fontSize: 12, cursor: 'pointer' },
-    }, label))) : null,
-    note ? h('span', { role: 'status', style: { fontSize: 11, opacity: 0.7 } }, note) : null,
-    error ? h('span', { role: 'alert', title: error, style: { fontSize: 11, color: '#c44', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, 'Failed') : null);
+    }, busy ? h('span', { style: { fontSize: 11 } }, '\u2026') : captureIcon),
+    open ? h('div', { role: 'menu', className: 'atl-cap-menu', 'aria-label': 'Send to ATL target' },
+      ...CAPTURE_KINDS.map(([value, label]) => h('button', {
+        key: value, role: 'menuitem', type: 'button', className: 'atl-cap-item', onClick: () => send(value),
+      }, label))) : null,
+    saved ? h('span', { className: 'atl-cap-card', role: 'status' },
+      h('span', { className: 'atl-cap-main' },
+        h('span', { className: 'atl-cap-title' }, 'Sent to ATL'),
+        h('span', { className: 'atl-cap-kind' }, saved.label),
+        h('code', { className: 'atl-cap-id', title: saved.id }, saved.id.length > 20 ? saved.id.slice(0, 20) + '\u2026' : saved.id)),
+      h('span', { className: 'atl-cap-actions' },
+        canOpenPanel
+          ? h('button', { type: 'button', className: 'atl-cap-link', onClick: onOpenPanel }, 'Open ATL panel')
+          : h('span', { className: 'atl-cap-hint' }, 'Enable Control Plane to open it'),
+        h('button', { type: 'button', className: 'atl-cap-link muted', 'aria-label': 'Dismiss', onClick: () => setSaved(null) }, '\u00d7'))) : null,
+    error ? h('span', { role: 'alert', className: 'atl-cap-error', title: error }, 'Failed') : null);
 }
 
-function registerSendToAtl(ctx) {
+function registerSendToAtl(ctx, canOpenPanel = false) {
+  const layout = optionalClientService(ctx, 'layout');
+  const openPanel = () => { try { layout?.selectPanel?.(PANEL); } catch { /* panel unavailable */ } };
+  const Bound = (props) => h(SendToAtlAction, { ...props, canOpenPanel, onOpenPanel: openPanel });
   ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
     name: 'conversation.chat.assistant-actions', id: '@depie99/atl-plugin/capture', order: 30,
-  }, SendToAtlAction));
+  }, Bound));
 }
 
+// A right-pane tab only becomes visible once something opens it. The composer
+// seat renders third-party entries on this host (the trust gate chip lives
+// there), so the enabled Task tab gets an opener beside it.
 // Slots and sidebar tab types are consumed during the host's initial render:
-// a registration that waits for a fetch arrives too late and silently does
-// nothing. Read the small local document synchronously at module load instead.
+// registrations that wait for a fetch arrive too late. Read the small local
+// document synchronously at module load.
 function readSettings() {
   try {
     const request = new XMLHttpRequest();
@@ -415,23 +467,6 @@ function readSettings() {
   } catch { return null; }
 }
 
-// A right-pane tab only becomes visible once something opens it. The composer
-// seat renders third-party entries on this host (the trust gate chip lives
-// there), so the enabled Task tab gets an opener beside it.
-function registerTasksOpener(ctx) {
-  const sidebar = optionalClientService(ctx, 'sidebarRight');
-  if (!sidebar || typeof sidebar.openTab !== 'function') return;
-  const style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', opacity: 0.72 };
-  const icon = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    h('path', { d: 'M3 4h10M3 8h10M3 12h6' }));
-  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
-    name: 'conversation.input.left', id: '@depie99/atl-plugin/tasks-opener', order: 30,
-  }, () => h('button', { type: 'button', 'aria-label': 'Open ATL Tasks', title: 'Open the ATL Tasks tab', onClick: () => sidebar.openTab('atl-tasks'), style }, icon)));
-}
-
-// Register only the surfaces the owner enabled. A failed or missing settings
-// read keeps ATL silent: the plugin still loads its tools and commands, and
-// the settings form is always available to turn a surface on.
 function registerSurfaces(ctx, surfaces = {}) {
   if (surfaces.controlPlane === true) {
     ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL }, AtlPanel));
@@ -442,7 +477,7 @@ function registerSurfaces(ctx, surfaces = {}) {
     ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: '@depie99/atl-plugin/tasks' }, () => AtlTasksTab(ctx)));
     registerTasksOpener(ctx);
   }
-  if (surfaces.sendToAtl === true) registerSendToAtl(ctx);
+  if (surfaces.sendToAtl === true) registerSendToAtl(ctx, surfaces.controlPlane === true);
   if (surfaces.approvalCard === true) registerApprovalCard(ctx);
 }
 
