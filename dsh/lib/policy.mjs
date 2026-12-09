@@ -1,14 +1,20 @@
 // ============================================================================
-// ATL policy (P2): task classes, rungs L0-L5, and caps.
+// ATL policy (P2): task classes, the DSH L0-L5 enforcement ceiling, and caps.
 //
 // Sources (frozen):
-//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: levels L0-L5,
+//   - Agent-Trust-Ladder/skills/atl-trust/references/ladder.md: canonical levels L0-L7,
 //     conservative task-class ceilings, advancement/downgrade rules.
 //   - docs/dsh-trust-surfaces.md: rung {level, cap, label, boundBy};
 //     stale evidence caps at L2 (freshness).
 //
 // Dependency-free: Node 22 stdlib only. No DSH imports.
 // ============================================================================
+
+// The canonical ATL ladder has L0-L7. DSH alpha.4 exposes and enforces L0-L5.
+// Keep this boundary explicit so a legacy L6/L7 record is retained as history,
+// then conservatively clamped when it is evaluated by this host adapter.
+export var CANONICAL_MAX_LEVEL = 7;
+export var ENFORCED_MAX_LEVEL = 5;
 
 var LEVEL_ROWS = [
   { level: 0, label: "L0", name: "Assist", capability: "Explain, search, draft, suggest edits", evidence: "Human inspects every output", limit: "No independent change claim" },
@@ -64,17 +70,18 @@ var TASK_CLASS_RULES = [
 
 // Parse a rung value ("L3", 3) into a level number; null when absent/invalid.
 export function parseLevel(rung) {
-  // Older records may hold L6/L7; clamp to the enforced top instead of demoting them to L1.
-  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= 7 ? Math.min(5, rung) : null;
+  // Older records may hold L6/L7. Preserve their meaning as legacy input while
+  // clamping the evaluated DSH rung to its currently enforced ceiling.
+  if (typeof rung === "number") return Number.isInteger(rung) && rung >= 0 && rung <= CANONICAL_MAX_LEVEL ? Math.min(ENFORCED_MAX_LEVEL, rung) : null;
   if (typeof rung !== "string") return null;
   var match = /^l?\s*([0-7])$/i.exec(rung.trim());
-  return match ? Math.min(5, Number(match[1])) : null;
+  return match ? Math.min(ENFORCED_MAX_LEVEL, Number(match[1])) : null;
 }
 
 export function labelForLevel(level) {
   var value = Number(level);
   if (!Number.isInteger(value) || value < 0) return null;
-  return "L" + Math.min(5, value);
+  return "L" + Math.min(ENFORCED_MAX_LEVEL, value);
 }
 
 export function classCeiling(taskClass) {
