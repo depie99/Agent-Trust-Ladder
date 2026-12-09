@@ -38,6 +38,7 @@ export var FRESHNESS_CAP = 2;        // stale evidence caps at L2
 export var IRREVERSIBILITY_CAP = 1;  // irreversible actions are not delegated
 export var CONTEXT_CAP = 2;          // evidence scoped to another path caps at L2
 export var OUT_OF_SCOPE_CAP = 1;     // changes outside the workspace are L1
+export var SELF_ATTESTED_CAP = 2;    // self-attested evidence (no verifier ran) caps at L2
 export var EDIT_REQUIRED_LEVEL = 3;  // "Rowan needs L3 to edit runtime/forms/validate.ts"
 export var COMMAND_REQUIRED_LEVEL = 2;
 
@@ -197,9 +198,11 @@ function contextBinding(record, options) {
   return null;
 }
 
-// rungFor({ record, status, taskClass, path, root, irreversible })
+// rungFor({ record, status, taskClass, path, root, irreversible, selfAttested })
 // record is the P1 ledger item (rung/cap/by/title/scope); status is the frozen
-// verdict status ("verified"|"stale"|"failed"|"pending"|"none").
+// verdict status ("verified"|"stale"|"failed"|"pending"|"none"). selfAttested
+// marks verified-status evidence that no verifier has backed; it caps at L2,
+// because the agent cannot certify its own work past the command tier.
 // Returns the frozen rung projection { level, cap, label, boundBy } plus the
 // assessed level and class ceiling used to derive it.
 export function rungFor(options) {
@@ -225,6 +228,9 @@ export function rungFor(options) {
   if (context) candidates.push(context);
   if (input.irreversible) {
     candidates.push({ cap: "irreversibility", value: IRREVERSIBILITY_CAP, detail: "irreversible action" });
+  }
+  if (input.selfAttested === true) {
+    candidates.push({ cap: "self-attested", value: SELF_ATTESTED_CAP, detail: "self-attested evidence - no verifier has run" });
   }
   var binding = candidates[0];
   for (var i = 1; i < candidates.length; i += 1) {

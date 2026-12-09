@@ -163,13 +163,14 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.sessionId, "s1");
 
     assert.deepEqual(snapshot.rung, {
-      level: 3,
-      cap: "class",
+      level: 2,
+      cap: "self-attested",
       ceiling: 3,
-      label: "L3",
+      label: "L2",
       boundBy: snapshot.rung.boundBy,
     });
-    assert.match(snapshot.rung.boundBy, /ceiling/);
+    assert.match(snapshot.rung.boundBy, /self-attested/);
+    assert.equal(snapshot.verdict.verified, false, "self-recorded answers are disclosed as not verifier-backed");
 
     assert.equal(snapshot.verdict.itemId, "T-002");
     assert.equal(snapshot.verdict.title, "runtime/forms/**");
@@ -194,9 +195,9 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     assert.equal(snapshot.trustTab.receipts.length, 1);
     assert.equal(snapshot.trustTab.receipts[0].itemId, "T-002");
     assert.equal(snapshot.trustTab.receipts[0].ok, true);
-    // Nothing is missing; the next rung L4 is held by the feature_work ceiling,
-    // and the why-not list says exactly that instead of inventing a gap.
-    assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: the feature_work task-class ceiling is L3" }]);
+    // Nothing is missing; the next rung L3 is held by self-attested evidence
+    // (no verifier has run), and the why-not list says exactly that.
+    assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: self-attested cap at L2" }]);
 
     assert.equal(snapshot.config.surfaces.length, 5);
     assert.deepEqual(snapshot.config.surfaces.map(function (surface) { return surface.id; }),
@@ -252,7 +253,7 @@ test("a running recheck projects its job id, label, percent and the R19 progress
     assert.equal(snapshot.jobs.length, 1);
     assert.equal(snapshot.jobs[0].progressLine, "atl verify T-002 \u00b7 61%");
     assert.equal(snapshot.sessionMarker.idle, false);
-    assert.equal(formatStatusLine(snapshot), "atl: L3 \u00b7 verifying 61%");
+    assert.equal(formatStatusLine(snapshot), "atl: L2 \u00b7 verifying 61%");
   } finally {
     cleanup(root);
   }
@@ -415,6 +416,12 @@ test("a written toast stays in the session that wrote it", function () {
 
 test("the top rung reports no cap holding a next rung", function () {
   const state = { items: { "T-500": record({ id: "T-500", ts: NOW, rung: "L5" }) } };
+  // Verifier-backed evidence: a passing verifier recheck covers the answers, so
+  // the lane shows the stored rung instead of the self-attested L2 cap.
+  const events = [{
+    type: "recheck-end", item: "T-500", ts: NOW,
+    payload: { ok: true, verified: true, treeHash: "a".repeat(40) },
+  }];
   const heldLine = function (snapshot) {
     return snapshot.trustTab.whyNot.some(function (line) {
       return /^Held:/.test(String(line && line.text !== undefined ? line.text : line));
@@ -422,7 +429,7 @@ test("the top rung reports no cap holding a next rung", function () {
   };
   // docs_and_examples is the only task class whose ceiling is L5.
   const top = buildSnapshot({
-    state: state, events: [], now: NOW, sessionId: "s1", healthy: true,
+    state: state, events: events, now: NOW, sessionId: "s1", healthy: true,
     config: { taskClass: "docs_and_examples" },
   });
   assert.equal(top.rung.level, 5);
@@ -432,7 +439,7 @@ test("the top rung reports no cap holding a next rung", function () {
   );
   // Below a real ceiling the same wording must still explain what holds it.
   const held = buildSnapshot({
-    state: state, events: [], now: NOW, sessionId: "s1", healthy: true,
+    state: state, events: events, now: NOW, sessionId: "s1", healthy: true,
     config: { taskClass: "feature_work" },
   });
   assert.equal(held.rung.level, 3);

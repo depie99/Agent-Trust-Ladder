@@ -20,3 +20,10 @@
 - The activation seed is per `apply()`; a second workspace instance seeds its own ledger.
 - Removed dead "Latest receipt" branches from the Trust tab; the agent-trust-ladder skill text
   no longer claims L0–L7.
+- Security: five fresh self-recorded answers no longer promote past L2. Evidence-only or
+  agent-recorded answers are self-attested (`policy.SELF_ATTESTED_CAP = 2`); a recheck earns L3
+  only when a real verifier passed and its receipt still covers every fresh answer. The verdict,
+  snapshot and receipts disclose this as `verified: false`.
+- Security: the gate now covers commands, not only edits. A command needs L2; a destructive
+  command (`rm -rf`, `git reset --hard`, force-push, …) is held at L1 by the irreversibility cap
+  and always asks, with the command named in the card. Read-only tools remain a passthrough.

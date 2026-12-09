@@ -696,8 +696,9 @@ function registerTools(ctx, config, root, logOnce) {
   register({
     name: "atl_trust_verify",
     description:
-      "Run the ATL evidence check for an item: the project's configured verifyCommand (or an evidence-only "
-      + "freshness check when none is set), bind the answers to the current tree, and return the rung earned.",
+      "Run the ATL evidence check for an item: the project's configured verifyCommand (or, when none is "
+      + "set, an evidence-only freshness check that caps the rung at L2), bind the answers to the current "
+      + "tree, and return the rung earned.",
     // The project's own check can be a full test suite; give it the same ceiling
     // the recheck verifier has instead of the default tool timeout.
     timeoutMs: 600000,
@@ -727,7 +728,8 @@ function registerTools(ctx, config, root, logOnce) {
       return {
         item: item,
         ok: Boolean(verdict && verdict.ok),
-        detail: verdict && verdict.detail ? String(verdict.detail) : null,
+        detail: verdict && verdict.detail ? String(verdict.detail)
+          : (verdict && verdict.verified === false ? "self-attested: no verifier configured, the rung is capped at L2" : null),
         passed: verdict && Number.isFinite(verdict.passed) ? verdict.passed : 0,
         total: verdict && Number.isFinite(verdict.total) ? verdict.total : EVIDENCE_QUESTIONS.length,
         rung: snapshot.rung ? snapshot.rung.label : null,

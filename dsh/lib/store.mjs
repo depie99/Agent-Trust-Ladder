@@ -382,9 +382,16 @@ export async function recordGateDecision(options) {
   return { decision: String(input.decision) };
 }
 
-export function computeRung(record, status, config) {
+export function computeRung(record, status, config, verifierBacked) {
   var taskClass = config && typeof config.taskClass === "string" ? config.taskClass : policy.DEFAULT_TASK_CLASS;
-  return policy.rungFor({ record: record, status: status, taskClass: taskClass });
+  return policy.rungFor({
+    record: record,
+    status: status,
+    taskClass: taskClass,
+    // Verified-status evidence the projection cannot trace to a real verifier
+    // is self-attested and caps at L2.
+    selfAttested: status === "verified" && verifierBacked !== true,
+  });
 }
 
 function emptyProjection(options) {
@@ -395,7 +402,7 @@ function emptyProjection(options) {
     version: SNAPSHOT_VERSION,
     sessionId: opts.sessionId === undefined ? null : opts.sessionId,
     rung: { level: 0, cap: "class", label: "L0", boundBy: "no assessment - ATL surfaces hidden" },
-    verdict: { itemId: null, title: null, status: "none", passed: 0, total: EVIDENCE_QUESTIONS.length, treeHash: null, ageDays: null },
+    verdict: { itemId: null, title: null, status: "none", passed: 0, total: EVIDENCE_QUESTIONS.length, treeHash: null, ageDays: null, verified: null },
     questions: [],
     gates: [],
     recheck: null,
@@ -442,7 +449,18 @@ export function buildSnapshot(options) {
   var stale = questions.filter(function (q) { return q.status === "stale"; }).map(function (q) { return q.key; });
   var failedKeys = questions.filter(function (q) { return q.status === "failed"; }).map(function (q) { return q.key; });
   var status = statusFor(record, questions, events);
-  var rung = computeRung(record, status, opts.config);
+  // Verifier-backed evidence: the last recheck ran a real verifier (its payload
+  // is not stamped verified:false) and still covers every fresh answer — each
+  // row was recorded no later than that recheck. Anything else — answers the
+  // agent recorded alone, or re-recorded after that recheck — is self-attested
+  // and caps the rung at L2 (policy.SELF_ATTESTED_CAP).
+  var verifierBacked = Boolean(status === "verified"
+    && lastRecheckEnd && lastRecheckEnd.payload && lastRecheckEnd.payload.ok === true
+    && lastRecheckEnd.payload.verified !== false
+    && questions.length > 0 && questions.every(function (q) {
+      return q.status === "ok" && Number(q.ts) <= Number(lastRecheckEnd.ts);
+    }));
+  var rung = computeRung(record, status, opts.config, verifierBacked);
   var recheck = recheckState(events);
   // The chat card is the receipt of the last recheck (a frozen story), while
   // verdict/questions above stay live for the Trust tab. Without this the card
@@ -553,6 +571,9 @@ export function buildSnapshot(options) {
     expiresInDays: record ? expiresInDays : null,
     // Provenance the Trust tab prints ("conformance-seed · tree eaac05a · recorded 18:40").
     recordedAt: record && newestTs > 0 ? newestTs : null,
+    // true only when the verified status traces to a verifier-backed recheck;
+    // false marks self-attested evidence (capped at L2), null the other states.
+    verified: record ? (status === "verified" ? verifierBacked : null) : null,
   };
 
   var trustTab = null;

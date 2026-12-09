@@ -414,7 +414,7 @@ test("commands return the documented result shape and exact SPEC strings", async
     assert.equal(trust.kind, "success");
     assert.match(trust.text.split("\n")[0], /^ATL trust - rung L[0-5]/);
     assert.doesNotMatch(trust.text, /Opened the Trust tab/);
-    assert.match(trust.text, /ATL trust - rung L3 - bound by class/);
+    assert.match(trust.text, /ATL trust - rung L2 - bound by self-attested/);
 
     const receipt = await commandFor(ctx, "trust").handler({ rawInput: "receipt T-002", agent: { sessionId: "s1" } });
     assert.equal(receipt.kind, "success");
@@ -579,7 +579,9 @@ test("evidence intake: record through the tool, the gate arms, the tree moves, v
     assert.equal(afterRecord.verdict.status, "verified");
     assert.equal(afterRecord.questions.filter(function (row) { return row.status === "ok"; }).length, 5);
     const armed = await decisionFor(ctx, write);
-    assert.equal(armed.nextCalls, 1, "five fresh proofs earn the edit's rung");
+    assert.equal(armed.nextCalls, 0, "self-recorded proofs hold the edit until a verifier runs");
+    assert.equal(armed.decision.kind, "ask");
+    assert.match(armed.decision.reason, /self-attested/);
 
     // The tree moves: the proofs are now about the old tree and the gate holds.
     fs.writeFileSync(path.join(root, "app.js"), "export const value = 2;\n");
