@@ -223,6 +223,24 @@ only when the host schema rejects the value.
 | `ladderFile` | Ladder prose referenced by receipts | `references/ladder.md` |
 | `verifyCommand` | Command a recheck runs in `root`; its exit status is the verdict | `""` |
 
+**How config reaches the plugin (verified live on 0.2.3-alpha.4).** The host reads these keys from
+the plugin's row config only, and a row's config is set with an **id-targeted override in the
+profile's own `cordis.patch.yml`** — the toggle rows on the settings card are the other supported
+writer (each toggle POSTs straight into the plugin Config). A `plugins.bundle.config` entry in the
+profile `package.json` is **not** read by the host; a `root` or `verifyCommand` placed there
+silently does nothing:
+
+```yaml
+# <DSH_HOME>/profiles/web/cordis.patch.yml
+- id: atl-trust
+  config:
+    root: "D:/workspaces/my-project"
+    verifyCommand: "node --test"
+```
+
+`dsh --profile web --dump-config` must show the row as `patched by …cordis.patch.yml` with the
+values under `config:` — that is the proof the plugin will actually receive them.
+
 **Verification semantics.** A recheck with `verifyCommand` set runs that command. Stale answers are
 re-bound to the current tree only after it exits 0, and all five answers must still be present and
 fresh. With no command the recheck is evidence-only: it never re-records a stale answer and stale
