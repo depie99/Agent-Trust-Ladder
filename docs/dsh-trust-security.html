@@ -178,6 +178,20 @@ the host sandbox when working with untrusted repositories.</li>
 symlinked <code>.trust</code> components but cannot validate the project contents.</li>
 <li><strong>The client renders host-provided data.</strong> Markdown/text from ledger items is rendered through
 the host renderer; sanitization is the host's contract.</li>
+<li><strong>The root guard covers the registry path only (and only where the host exposes it).</strong> The
+monotonic guard denies agentless <code>ctx.tools.execute()</code> calls that violate a task-class ceiling
+or complete a task without fresh evidence — but only on hosts whose <code>ctx.tools</code> exposes
+<code>guard()</code> (verified in the pipeline docs; feature-detected at apply, logged once when absent).
+A plugin that calls a goal/task service directly, or a host build without the API, is not
+covered — that residual is the upstream <code>goal/before-change</code> ask in #113. Per-agent
+<code>tools.restrict()</code> masks (#113 &quot;mask before guard&quot;) are not implemented yet; the marketplace
+conformance suite (#6) owns their runtime acceptance.</li>
+<li><strong>The waterfall prepend narrows, but does not close, ordering exposure.</strong> The ATL gate
+prepends itself to <code>tools/pre-execute</code>, so no later-registered participant can stop the
+waterfall ahead of it (verified: auto-review also prepends and is <code>next()</code>-transparent, so its
+allow cannot bypass an ATL hold). A future participant that both prepends and returns a
+first-class allow would sit before ATL by registration order; the durable fix is the host's
+monotonic-guard layer, documented for the pipeline but not exposed on 0.2.3-alpha.4.</li>
 </ol>
 <h2 id="how-to-re-check">How to re-check</h2>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-sh">node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs \

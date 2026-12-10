@@ -258,6 +258,23 @@ irreversible (`git reset --hard`, `rm -rf`, force-push, …) is held by the irre
 no matter what evidence exists — a person approves it once in the card. The ask names the command;
 before this gate, commands were classified and then ignored.
 
+**Monotonic enforcement (#113).** Two pieces make the holds order-immune rather than
+registration-lucky:
+
+1. **The waterfall participant prepends** (`ctx.on("tools/pre-execute", handler, { prepend: true })`):
+   an ATL hold is the first decision the waterfall sees, so no later-registered participant can
+   stop the waterfall ahead of it. Verified against `dsh-experimental-auto-review` 0.1.6-alpha.1,
+   which also prepends and is `next()`-transparent on its allow path — its allow cannot bypass an
+   ATL hold, and its deny stops before ATL sees the call.
+2. **The root guard** (`ctx.tools.guard`, feature-detected at apply and logged once when a host
+   build does not expose it) is deny-only and runs after the waterfall and after approval, so it
+   cannot be reordered away. It denies exactly two things and abstains otherwise:
+   - `update_goal` / `team_task_update` with `action=complete` when the workspace has no fresh
+     complete evidence — a grant can authorize the attempt, only evidence verifies it;
+   - any tool whose required level sits above the item's **task-class ceiling** — ceiling
+     violations are never asks, because evidence cannot cover a ceiling. Freshness and context
+     caps stay with the waterfall, which can ask and recheck.
+
 **Fail-quiet rendering.** The card renders `null` unless the snapshot is healthy (`snapshot.healthy === true`);
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
 `data-plugin="@depie99/atl-trust-dsh"`) but it has zero children. That is the designed behaviour, not

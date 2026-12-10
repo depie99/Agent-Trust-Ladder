@@ -86,6 +86,20 @@ does not spawn a shell.
    symlinked `.trust` components but cannot validate the project contents.
 7. **The client renders host-provided data.** Markdown/text from ledger items is rendered through
    the host renderer; sanitization is the host's contract.
+8. **The root guard covers the registry path only (and only where the host exposes it).** The
+   monotonic guard denies agentless `ctx.tools.execute()` calls that violate a task-class ceiling
+   or complete a task without fresh evidence — but only on hosts whose `ctx.tools` exposes
+   `guard()` (verified in the pipeline docs; feature-detected at apply, logged once when absent).
+   A plugin that calls a goal/task service directly, or a host build without the API, is not
+   covered — that residual is the upstream `goal/before-change` ask in #113. Per-agent
+   `tools.restrict()` masks (#113 "mask before guard") are not implemented yet; the marketplace
+   conformance suite (#6) owns their runtime acceptance.
+9. **The waterfall prepend narrows, but does not close, ordering exposure.** The ATL gate
+   prepends itself to `tools/pre-execute`, so no later-registered participant can stop the
+   waterfall ahead of it (verified: auto-review also prepends and is `next()`-transparent, so its
+   allow cannot bypass an ATL hold). A future participant that both prepends and returns a
+   first-class allow would sit before ATL by registration order; the durable fix is the host's
+   monotonic-guard layer, documented for the pipeline but not exposed on 0.2.3-alpha.4.
 
 ## How to re-check
 

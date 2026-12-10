@@ -32,7 +32,8 @@ import {
   startRecheck,
 } from "../dsh/lib/engine.mjs";
 import { EVIDENCE_QUESTIONS } from "../dsh/lib/ledger.mjs";
-import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
+import { computeSnapshot, readQuestions, resolveConfig } from "../dsh/lib/store.mjs";
+import * as policy from "../dsh/lib/policy.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -347,6 +348,7 @@ export function apply(ctx, rawConfig) {
       }
     }
     registerGate(ctx, config, root, logOnce);
+    registerMonotonicGuard(ctx, config, root, logOnce);
     registerRoutes(ctx, config, root, logOnce, previewRoots, seed);
     registerCommands(ctx, config, root, logOnce);
     registerTools(ctx, config, root, logOnce);
@@ -364,6 +366,10 @@ function registerGate(ctx, config, root, logOnce) {
     return;
   }
   try {
+    // Prepend the participant: an ATL hold must be the FIRST decision the
+    // waterfall sees, so no later-registered plugin's allow can stop the
+    // waterfall before ATL runs (#150 verified auto-review also prepends and
+    // is next()-transparent; #113 wants monotonic, order-immune enforcement).
     ctx.on("tools/pre-execute", async function (exec, next) {
       try {
         if (!exec || typeof exec.name !== "string") return await next();
@@ -383,10 +389,120 @@ function registerGate(ctx, config, root, logOnce) {
         logOnce("gate", error);
         return await next();
       }
-    });
+    }, { prepend: true });
   } catch (error) {
     logOnce("gate", error);
   }
+}
+
+// ---- monotonic enforcement (#113): the root guard -------------------------
+// The pre-execute waterfall stops at the first decision, so an allow from any
+// other participant can silence the gate purely by registration order. A
+// root guard cannot be reordered away: the host runs it after the waterfall
+// and after approval, deny-or-abstain, identity protected (tool-execution
+// pipeline docs). Two deny-only rules live here, per issue #113:
+//   1. Completion interception - update_goal / team_task_update with
+//      action=complete are refused unless fresh complete evidence exists
+//      (a grant authorizes; only evidence verifies).
+//   2. Ceiling denial - a tool whose required level sits above the item's
+//      task-class ceiling is refused. Ceiling violations are never asks:
+//      evidence cannot cover a ceiling, so a prompt would only teach the
+//      agent to retry. Freshness and context caps stay with the waterfall,
+//      which can ask and recheck.
+// The guard is deny-only and abstains (returns undefined) on every other
+// path, including its own errors - availability never gets worse because
+// the guard is installed.
+const COMPLETION_TOOLS = new Set(["update_goal", "team_task_update"]);
+
+function registerMonotonicGuard(ctx, config, root, logOnce) {
+  if (!config.gate) return;
+  if (!ctx || !ctx.tools || typeof ctx.tools.guard !== "function") {
+    // Documented for 0.2.3 but not exposed by this host build: the plugin
+    // keeps the waterfall participant and logs once so the gap is visible.
+    logOnce("guard", new Error("ctx.tools.guard is unavailable on this host; ceiling and completion denials fall back to the pre-execute participant"));
+    return;
+  }
+  try {
+    ctx.tools.guard(function (exec) {
+      try {
+        if (!exec || typeof exec.name !== "string") return undefined;
+        const rootPath = root();
+        if (!rootPath) return undefined;
+        const args = exec.arguments && typeof exec.arguments === "object" ? exec.arguments : {};
+        const ledger = openSessionLedger({ root: rootPath, config: config });
+        const read = ledger.read();
+        if (read.corrupt) return undefined;
+        const record = read.state && read.state.items
+          ? (read.state.items[exec.itemId] || newestRecord(read.state))
+          : null;
+        const questions = record ? readQuestions(record, {
+          treeHash: typeof ledger.treeHash === "function" ? ledger.treeHash() : null,
+          now: Date.now(),
+          ttlMs: staleTtlMs(config),
+        }) : [];
+        const fresh = questions.length > 0 && questions.every((row) => row && row.status === "ok");
+        // (1) Completion interception.
+        if (COMPLETION_TOOLS.has(exec.name)) {
+          if (args.action === "complete" && !fresh) {
+            return {
+              isError: true,
+              error: "ATL: \"" + exec.name + "\" with action=complete needs fresh complete evidence in this workspace (all five proofs at the current tree). Record evidence and re-verify first; a grant can authorize the attempt, only evidence verifies it.",
+            };
+          }
+          return undefined;
+        }
+        // (2) Ceiling denial - deny only when the class ceiling itself binds;
+        // every other cap belongs to the waterfall, which can ask and recheck.
+        const classified = policy.classify({ toolName: exec.name, args: args });
+        if (classified.action === "read" || classified.requiredLevel === 0) return undefined;
+        let status = "verified";
+        if (questions.length === 0 || questions.some((row) => row.status === "missing")) status = "pending";
+        else if (questions.some((row) => row.status === "stale")) status = "stale";
+        const earned = policy.rungFor({
+          record: record,
+          status: status,
+          taskClass: classified.taskClass,
+          path: classified.path,
+          root: rootPath,
+          irreversible: classified.irreversible,
+        });
+        if (earned.level < classified.requiredLevel && earned.cap === "class") {
+          return {
+            isError: true,
+            error: "ATL: the " + classified.taskClass + " task-class ceiling (" + earned.label
+              + ") is below what this " + classified.action + " needs (L" + classified.requiredLevel
+              + "). The ceiling is owner policy - evidence cannot cover it, so the call is denied rather than asked.",
+          };
+        }
+        return undefined;
+      } catch (error) {
+        // The guard abstains on its own errors: it must never become the
+        // reason a healthy workspace cannot execute.
+        logOnce("guard", error);
+        return undefined;
+      }
+    });
+  } catch (error) {
+    logOnce("guard", error);
+  }
+}
+
+function newestRecord(state) {
+  let best = null;
+  let bestTs = "";
+  for (const id in state.items) {
+    if (!Object.prototype.hasOwnProperty.call(state.items, id)) continue;
+    const row = state.items[id];
+    const ts = row && typeof row.updated_at === "string" ? row.updated_at : "";
+    if (best === null || ts > bestTs) { best = row; bestTs = ts; }
+  }
+  return best;
+}
+
+function staleTtlMs(config) {
+  return Number.isFinite(config && config.staleDays)
+    ? Number(config.staleDays) * 24 * 60 * 60 * 1000
+    : undefined;
 }
 
 // ---- web routes: snapshot, action, receipt --------------------------------

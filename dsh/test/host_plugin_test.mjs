@@ -104,6 +104,7 @@ function fakeCtx() {
   const commands = [];
   const routes = [];
   const tools = [];
+  const guards = [];
   const jobs = fakeJobs();
   const ctx = {
     listeners: listeners,
@@ -111,12 +112,18 @@ function fakeCtx() {
     routes: routes,
     toolDefs: tools,
     jobs: jobs,
-    on: function (event, handler) {
-      listeners.push({ event: event, handler: handler });
+    on: function (event, handler, options) {
+      listeners.push({ event: event, handler: handler, options: options });
       return function () {};
     },
     commands: { register: function (definition) { commands.push(definition); return function () {}; } },
-    tools: { register: function (definition) { tools.push(definition); return function () {}; } },
+    tools: {
+      register: function (definition) { tools.push(definition); return function () {}; },
+      // #113: the root guard registry. Captured so tests can drive the guard
+      // callback against real ledger fixtures.
+      guard: function (handler) { guards.push(handler); return function () {}; },
+    },
+    guards: guards,
     connection: { fetch: { register: function (route) { routes.push(route); return function () {}; } } },
     effect: function (fn) { try { return fn(); } catch (error) { return function () {}; } },
   };
@@ -691,6 +698,93 @@ test("atl_trust_record rejects invented and escaping artifact paths", async func
       .read().state.items["T-910"].evidence[0];
     assert.deepEqual(entry.artifact, ["real-proof.md"]);
     assert.match(entry.artifactHash, /^[0-9a-f]{64}$/, "the hash of the real file is stamped into the evidence entry");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("monotonic enforcement: the gate prepends and the root guard registers (#113)", async function () {
+  const root = gitRoot();
+  try {
+    const ctx = fakeCtx();
+    apply(ctx, { root: root, verifyCommand: "" });
+    const gate = ctx.listeners.find(function (row) { return row.event === "tools/pre-execute"; });
+    assert.ok(gate, "the waterfall participant must be registered");
+    assert.deepEqual(gate.options, { prepend: true }, "an ATL hold must be the first decision the waterfall sees");
+    assert.equal(ctx.guards.length, 1, "the root guard registers exactly once");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("monotonic enforcement: the root guard denies completion without fresh evidence", async function () {
+  const root = gitRoot();
+  try {
+    const ctx = fakeCtx();
+    apply(ctx, { root: root, verifyCommand: "" });
+    const guard = ctx.guards[0];
+    const deny = guard({ name: "update_goal", arguments: { action: "complete" }, itemId: "T-500" });
+    assert.deepEqual(deny.isError, true, "completion without fresh evidence is denied");
+    assert.match(deny.error, /fresh complete evidence/);
+    const abstain = guard({ name: "update_goal", arguments: { action: "list" }, itemId: "T-500" });
+    assert.equal(abstain, undefined, "non-complete actions abstain");
+    const teamDeny = guard({ name: "team_task_update", arguments: { action: "complete" }, itemId: "T-500" });
+    assert.deepEqual(teamDeny.isError, true, "team completion follows the same rule");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("monotonic enforcement: the root guard denies a ceiling violation and abstains on other caps", async function () {
+  const root = gitRoot();
+  try {
+    // Five fresh self-recorded answers on an L3 feature item: fresh evidence
+    // covers the command tier, but a migrations edit needs L3 and the
+    // migrations class ceiling is L2 - evidence cannot cover a ceiling.
+    // staleDays keeps the fixed-clock seed fresh against the real wall clock.
+    await seed({ root: root, rung: "L3" });
+    const ctx = fakeCtx();
+    apply(ctx, { root: root, verifyCommand: "", staleDays: 3650 });
+    const guard = ctx.guards[0];
+    const denied = guard({ name: "write", arguments: { file_path: "db/migrations/001.sql" }, itemId: "T-002" });
+    assert.deepEqual(denied.isError, true, "a ceiling violation is a monotonic deny, not an ask");
+    assert.match(denied.error, /migrations task-class ceiling \(L2\)/);
+    assert.match(denied.error, /evidence cannot cover/);
+
+    const freshNonCeiling = guard({ name: "bash", arguments: { command: "npm test" }, itemId: "T-002" });
+    assert.equal(freshNonCeiling, undefined, "a command at or above the effective rung abstains");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("monotonic enforcement: freshness caps stay with the waterfall, the guard abstains", async function () {
+  const root = gitRoot();
+  try {
+    // Stale evidence binds by freshness, not by the class ceiling: the guard
+    // abstains and leaves the ask-and-recheck path to the waterfall.
+    await seed({ root: root, rung: "L3", now: NOW - 8 * DAY });
+    const ctx = fakeCtx();
+    apply(ctx, { root: root, verifyCommand: "" });
+    const guard = ctx.guards[0];
+    const staleEvidence = guard({ name: "write", arguments: { file_path: "src/app.js" }, itemId: "T-002" });
+    assert.equal(staleEvidence, undefined, "freshness caps abstain; the waterfall asks and rechecks");
+    const stillDeniesCompletion = guard({ name: "update_goal", arguments: { action: "complete" }, itemId: "T-002" });
+    assert.deepEqual(stillDeniesCompletion.isError, true, "completion stays denied even when evidence is stale");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("monotonic enforcement: a host without ctx.tools.guard keeps the waterfall only", async function () {
+  const root = gitRoot();
+  try {
+    const ctx = fakeCtx();
+    delete ctx.tools.guard;
+    assert.doesNotThrow(function () { apply(ctx, { root: root, verifyCommand: "" }); });
+    const gate = ctx.listeners.find(function (row) { return row.event === "tools/pre-execute"; });
+    assert.ok(gate, "the waterfall participant still registers");
+    assert.equal(ctx.guards.length, 0, "no guard registration without the host API");
   } finally {
     cleanup(root);
   }
