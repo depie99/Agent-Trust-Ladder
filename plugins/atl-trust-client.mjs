@@ -1370,12 +1370,11 @@ function TrustTabBody(props) {
 /* R25 — plugins.bundle.config: the ATL settings sheet                        */
 /* ------------------------------------------------------------------------- */
 
-/** The five product toggles (SPEC-APP §2 settings rows; one labelled stretch). */
+/** Settings exposed by the trust bundle. */
 const CONFIG_TOGGLES = [
   { key: 'verdict', label: 'Verdict in chat', desc: 'Verdict card after each finished turn', slot: 'conversation.chat.turnTail' },
   { key: 'gate', label: 'ATL gate', desc: 'Asks before calls above the earned rung; rechecks stale evidence first', slot: 'tools/pre-execute \u00B7 conversation.input.left' },
   { key: 'panel', label: 'Session panel section', desc: 'Trust section, indicator mark and row details', slot: 'conversation.session.panel.*' },
-  { key: 'pins', label: 'Evidence pins and PR gate (stretch)', desc: 'Experimental forge slots; needs Change requests & worktrees', slot: 'forge.diff.line.annotation \u00B7 card.actions', stretch: true },
   { key: 'tuiField', label: 'TUI footer field', desc: 'ATL field in the dsh-TUI footer', slot: 'tuiStatus.setField' },
 ];
 
@@ -1383,7 +1382,7 @@ const CONFIG_TOGGLES = [
  * Read one resolved config toggle from the snapshot only (the server resolves
  * defaults -> plugin Config -> ledger toggle events).
  * @param {object} snapshot - frozen projection.
- * @param {string} id - surface id (verdict/gate/panel/pins/tuiField).
+ * @param {string} id - surface id (verdict/gate/panel/tuiField).
  * @returns {boolean|null} resolved value, or null when the snapshot has none.
  */
 function snapshotToggle(snapshot, id) {
@@ -1500,7 +1499,7 @@ function BundleConfig(props) {
     const checked = snapshotToggle(snapshot, toggle.key) === true;
     return h('div', { key: toggle.key, 'data-atl': 'settings-toggle', 'data-key': toggle.key },
       h('span', { 'data-atl': 'toggle-copy' },
-        h('span', { 'data-atl': 'toggle-label' }, toggle.label, toggle.stretch ? h('span', { 'data-atl': 'toggle-stretch' }, 'stretch') : null),
+        h('span', { 'data-atl': 'toggle-label' }, toggle.label),
         h('span', { 'data-atl': 'toggle-desc' }, toggle.desc + ' \u00B7 ' + toggle.slot),
       ),
       h(ToggleRow, { toggle, checked }),
@@ -1513,7 +1512,7 @@ function BundleConfig(props) {
         h('span', { 'data-atl': 'plugin-card-title' }, 'Agent Trust Ladder'),
         h('span', { 'data-atl': 'plugin-card-version' }, (typeof __ATL_VERSION__ !== 'undefined' ? __ATL_VERSION__ : 'dev') + ' \u00B7 local'),
       ),
-      h('div', { 'data-atl': 'plugin-card-desc' }, 'Earned autonomy per agent and path. Verdicts in chat, gates through the host approval card, evidence on diffs (stretch).'),
+      h('div', { 'data-atl': 'plugin-card-desc' }, 'Review workspace evidence and the autonomy earned for each task class.'),
     ),
     h('div', { 'data-atl': 'settings-sheet' },
       h('div', null,

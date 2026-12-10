@@ -74,12 +74,10 @@ export const ATL_SELECTORS = Object.freeze({
   'trust-tab': '[data-atl="trust-tab"]',
   /** R25: the card block on the bundle configuration page. */
   'plugin-card': '[data-atl="plugin-card"]',
-  /** R25: the live settings sheet with five toggles. */
+  /** R25: the live settings sheet with four toggles. */
   'settings-sheet': '[data-atl="settings-sheet"]',
   /** R25: one settings toggle row; the control carries data-atl="settings-toggle-control". */
   'settings-toggle': '[data-atl="settings-toggle"]',
-  /** R25: the stretch label on the pins toggle. */
-  'toggle-stretch': '[data-atl="toggle-stretch"]',
   /** R20: the host Toast primitive after a recheck settles. It portals itself; the primitive renders role="alert". */
   toast: '[role="alert"]',
   /** Every surface the ATL web client contributes (any data-atl element). */
@@ -135,5 +133,5 @@ export const ATL_ROW_SURFACES = Object.freeze({
   R22: ['command-menu-item'],
   R23: ['command-view'],
   R24: ['trust-tab'],
-  R25: ['plugin-card', 'settings-sheet', 'settings-toggle', 'toggle-stretch'],
+  R25: ['plugin-card', 'settings-sheet', 'settings-toggle'],
 });

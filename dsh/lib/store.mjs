@@ -26,13 +26,11 @@ export const SNAPSHOT_VERSION = 1;
 export const STALE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // "7 days or tree change"
 export const TOAST_MS = 3200;                        // host toast auto-dismiss
 
-// The five settings toggles (SPEC-APP 1.14 / R25). "pins" is the one visibly
-// labelled stretch row (SPEC-APP 6: PR trust gate + diff evidence pins).
+// Settings projected by the host and exposed in the bundle card.
 export const CONFIG_TOGGLES = Object.freeze([
   { id: "verdict", label: "Verdict in chat", description: "Verdict card after each finished turn", slot: "conversation.chat.turnTail", stretch: false },
   { id: "gate", label: "ATL gate", description: "Asks before calls above the earned rung; rechecks stale evidence first", slot: "tools/pre-execute \u00b7 conversation.input.left", stretch: false },
   { id: "panel", label: "Session panel section", description: "Trust section, indicator mark and row details", slot: "conversation.session.panel.*", stretch: false },
-  { id: "pins", label: "Evidence pins and PR gate (stretch)", description: "Experimental forge slots; needs Change requests & worktrees", slot: "forge.diff.line.annotation \u00b7 card.actions", stretch: true },
   { id: "tuiField", label: "TUI footer field", description: "ATL field in the dsh-TUI footer", slot: "tuiStatus.setField", stretch: false },
 ]);
 
@@ -40,7 +38,6 @@ export const DEFAULT_TOGGLES = Object.freeze({
   verdict: true,
   gate: true,
   panel: true,
-  pins: false,
   tuiField: true,
 });
 
@@ -48,7 +45,7 @@ function booleanOr(value, fallback) {
   return typeof value === "boolean" ? value : fallback;
 }
 
-// Resolve the 5 toggles: defaults -> plugin Config -> ledger toggle events.
+// Resolve surface toggles: defaults -> plugin Config -> ledger toggle events.
 export function resolveConfig(options) {
   var input = options && typeof options === "object" ? options : {};
   var pluginConfig = input.pluginConfig && typeof input.pluginConfig === "object" ? input.pluginConfig : {};
