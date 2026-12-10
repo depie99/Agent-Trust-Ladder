@@ -8,6 +8,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -127,11 +128,11 @@ function gateListener(ctx) {
   return ctx.listeners.find(function (row) { return row.event === "tools/pre-execute"; });
 }
 
-async function decisionFor(ctx, exec) {
+async function decisionFor(ctx, exec, downstream = { kind: "next-sentinel" }) {
   const listener = gateListener(ctx);
   assert.ok(listener, "tools/pre-execute participant must be registered");
   let nextCalls = 0;
-  const sentinel = Object.freeze({ kind: "next-sentinel" });
+  const sentinel = Object.freeze(downstream);
   const decision = await listener.handler(exec, async function () {
     nextCalls += 1;
     return sentinel;
@@ -251,7 +252,7 @@ test("non-edit calls never gate; a gate-off config registers no participant", as
   }
 });
 
-test("S1 through the plugin: stale edit is allowed after one recheck job (no card)", async function () {
+test("S1 through the plugin: a passing recheck preserves a downstream denial", async function () {
   const root = mkRoot();
   try {
     await seed({ root: root, now: NOW - 8 * DAY });
@@ -261,9 +262,9 @@ test("S1 through the plugin: stale edit is allowed after one recheck job (no car
       name: "write",
       arguments: { file_path: "src/app.js" },
       agent: { sessionId: "s1" },
-    });
-    assert.deepEqual(result.decision, { kind: "allow" });
-    assert.equal(result.nextCalls, 0);
+    }, { kind: "deny", reason: "Host denied the call" });
+    assert.equal(result.decision, result.sentinel);
+    assert.equal(result.nextCalls, 1);
     assert.equal(ctx.jobs.specs.length, 1);
     assert.ok(ctx.jobs.specs[0].progress.includes("atl verify T-002 \u00b7 61%"));
   } finally {
@@ -557,6 +558,9 @@ test("evidence intake: record through the tool, the gate arms, the tree moves, v
     const ctx = fakeCtx();
     apply(ctx, { root: root, verifyCommand: "node check.mjs" });
     const write = { name: "write", arguments: { file_path: "app.js" }, agent: { sessionId: "s1" } };
+    // Proof artifacts must be real files under the workspace root: the record
+    // path hashes them into the evidence entry and rejects invented paths.
+    fs.mkdirSync(path.join(root, "evidence"), { recursive: true });
     const proofs = [
       { question: "what-changed", answer: "Bumped value to 2.", artifact: "evidence/what-changed.md" },
       { question: "why", answer: "The task asked for it.", artifact: "evidence/why.md" },
@@ -564,6 +568,7 @@ test("evidence intake: record through the tool, the gate arms, the tree moves, v
       { question: "downstream-impact", answer: "No other module imports it.", artifact: "evidence/downstream-impact.md" },
       { question: "objective-achieved", answer: "node --test passes.", artifact: "evidence/objective-achieved.md" },
     ];
+    for (const proof of proofs) fs.writeFileSync(path.join(root, proof.artifact), "proof: " + proof.question + "\n");
 
     const noItem = await decisionFor(ctx, write);
     assert.equal(noItem.nextCalls, 1, "without an item the gate has nothing to ask about");
@@ -574,6 +579,10 @@ test("evidence intake: record through the tool, the gate arms, the tree moves, v
     assert.equal(saved.recorded.length, 5);
     assert.equal(saved.complete, true);
     assert.match(saved.next, /atl_trust_verify/, "recording must point at the check that sits the ladder");
+    const stored = openLedger({ root: root, now: function () { return Date.now(); }, ttlMs: 7 * DAY }).read().state.items["T-900"].evidence;
+    for (const entry of stored) {
+      assert.match(entry.artifactHash, /^[0-9a-f]{64}$/, "each recorded proof carries the sha256 of its artifact file");
+    }
 
     const afterRecord = await computeSnapshot({ root: root, sessionId: "s1" });
     assert.equal(afterRecord.verdict.itemId, "T-900");
@@ -642,6 +651,55 @@ test("record-evidence route writes the tab's answers and rejects empty ones", as
     assert.equal(empty.status, 400);
     const failure = await empty.json();
     assert.match(failure.error, /empty answer/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("atl_trust_record rejects invented and escaping artifact paths", async function () {
+  // An invented artifact path is the cheapest way to fabricate evidence: the
+  // record path must prove the file exists under the workspace root before it
+  // stamps the proof, and hash it so later edits to the file are detectable.
+  const root = gitRoot();
+  try {
+    const ctx = fakeCtx();
+    apply(ctx, { root: root, verifyCommand: "" });
+    const record = ctx.toolDefs.find(function (tool) { return tool.name === "atl_trust_record"; });
+    assert.ok(record, "the agent door must be registered");
+
+    const invented = await record.execute({ item: "T-910", answers: [
+      { question: "what-changed", answer: "Changed something.", artifact: "evidence/invented.md" },
+    ] }, {}).then(
+      function (value) { return { resolved: value }; },
+      function (error) { return { error: error.message }; },
+    );
+    assert.match(invented.error, /does not exist under the workspace root/, "an invented path must be rejected");
+    assert.match(invented.error, /evidence\/invented\.md/, "the rejection names the path");
+
+    fs.writeFileSync(path.join(root, "real-proof.md"), "real proof bytes\n");
+    const escaping = await record.execute({ item: "T-910", answers: [
+      { question: "why", answer: "Why.", artifact: "../outside.md" },
+    ] }, {}).then(
+      function (value) { return { resolved: value }; },
+      function (error) { return { error: error.message }; },
+    );
+    assert.match(escaping.error, /escapes the workspace root/, "a path outside the root must be rejected");
+
+    await assert.rejects(record.execute({ item: "T-911", answers: [
+      { question: "what-changed", answer: "Changed something.", artifact: "real-proof.md" },
+      { question: "why", answer: "Why.", artifact: "invented.md" },
+    ] }, {}), /invented\.md/);
+    const ledger = openLedger({ root });
+    assert.equal(ledger.read().state.items["T-911"], undefined, "a rejected evidence submission saves no preceding answers");
+
+    const saved = await record.execute({ item: "T-910", answers: [
+      { question: "what-changed", answer: "Changed something.", artifact: "real-proof.md" },
+    ] }, {});
+    assert.equal(saved.recorded.length, 1);
+    const entry = openLedger({ root: root, now: function () { return Date.now(); }, ttlMs: 7 * DAY })
+      .read().state.items["T-910"].evidence[0];
+    assert.deepEqual(entry.artifact, ["real-proof.md"]);
+    assert.equal(entry.artifactHash, createHash("sha256").update("real proof bytes\n").digest("hex"));
   } finally {
     cleanup(root);
   }

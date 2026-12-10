@@ -270,15 +270,11 @@ async function performRecheck(options) {
   } catch (error) {
     record = null;
   }
-  var rung = policy.rungFor({
-    record: record,
-    status: verdict.ok ? "verified" : "failed",
-    taskClass: options.taskClass || policy.DEFAULT_TASK_CLASS,
-  });
   var resolved = normalizedVerdict(itemId, verdict);
   // Any passing recheck earns L3, not only the one the gate runs: a manual
   // /verify that re-proves all five answers must raise the stored rung too, or
   // the next edit re-asks despite verified evidence. Caps still apply.
+  var earned = null;
   if (resolved.ok) {
     try {
       var taskClass = options.taskClass || policy.DEFAULT_TASK_CLASS;
@@ -292,6 +288,9 @@ async function performRecheck(options) {
         // tier: the agent cannot certify its own work past L2.
         selfAttested: resolved.verified === false,
       });
+      // Assigned before the write so the receipt label below is correct even
+      // when the best-effort rung write fails.
+      earned = promoted;
       if (promoted.level > base.assessed) {
         await ledger.setRung({
           item: itemId,
@@ -304,6 +303,24 @@ async function performRecheck(options) {
       // Promotion is best effort; the verdict below still stands.
     }
   }
+  // The receipt's label states what THIS recheck actually earned — the
+  // promotion target (self-attested cap included), not the stored rung read
+  // before promotion. Computing it from the pre-recheck record made the
+  // toast announce rungs the recheck never earned (live, 2026-12-09: a
+  // self-attested pass on an L3 receipt toasted "earns L3").
+  var rung = resolved.ok && earned
+    ? policy.rungFor({
+        record: record,
+        status: "verified",
+        taskClass: options.taskClass || policy.DEFAULT_TASK_CLASS,
+        assessed: earned.level,
+        selfAttested: resolved.verified === false,
+      })
+    : policy.rungFor({
+        record: record,
+        status: "failed",
+        taskClass: options.taskClass || policy.DEFAULT_TASK_CLASS,
+      });
   // The card in chat is a receipt of THIS recheck, not a live view: freeze the
   // per-question state here so the story does not change under the reader when
   // the agent edits the tree a moment later. The Trust tab keeps the live view.

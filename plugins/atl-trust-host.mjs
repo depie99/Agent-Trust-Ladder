@@ -36,6 +36,7 @@ import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { exec } from "node:child_process";
 
 // A fresh project has no DSH trust ledger. Without one every surface hides and
@@ -219,7 +220,10 @@ function normalizeAnswers(answers) {
 
 async function recordAnswers(rootPath, config, itemId, answers) {
   const ledger = openSessionLedger({ root: rootPath, config: config });
-  const rows = normalizeAnswers(answers);
+  const rows = normalizeAnswers(answers).map((row) => ({
+    ...row,
+    artifactHash: row.artifact ? hashArtifactUnderRoot(rootPath, row.artifact) : undefined,
+  }));
   const recorded = [];
   for (const row of rows) {
     await ledger.recordEvidence({
@@ -227,10 +231,44 @@ async function recordAnswers(rootPath, config, itemId, answers) {
       question: row.question,
       answer: row.answer,
       artifact: row.artifact,
+      artifactHash: row.artifactHash,
     });
     recorded.push(row.question);
   }
   return recorded;
+}
+
+// An invented artifact path is the cheapest way to fabricate evidence: before a
+// proof is stamped, its artifact must exist as a file under the workspace root,
+// and its sha256 goes into the evidence entry so later edits to the file are
+// detectable. Direct ledger writers (seed, conformance) keep their own contract.
+function hashArtifactUnderRoot(rootPath, artifact) {
+  const rootDir = path.resolve(rootPath);
+  const resolved = path.resolve(rootDir, artifact);
+  if (resolved !== rootDir && !resolved.startsWith(rootDir + path.sep)) {
+    throw new Error("artifact escapes the workspace root: " + artifact);
+  }
+  let stats;
+  try {
+    stats = fs.statSync(resolved);
+  } catch (error) {
+    throw new Error("artifact does not exist under the workspace root: " + artifact);
+  }
+  if (!stats.isFile()) throw new Error("artifact is not a file: " + artifact);
+  // A symlink inside the root may point outside it: compare real paths so a
+  // link cannot smuggle out-of-root bytes into a stamped proof.
+  let rootReal = rootDir;
+  let real = resolved;
+  try {
+    rootReal = fs.realpathSync(rootDir);
+    real = fs.realpathSync(resolved);
+  } catch (error) {
+    throw new Error("artifact path could not be resolved: " + artifact);
+  }
+  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+    throw new Error("artifact escapes the workspace root: " + artifact);
+  }
+  return createHash("sha256").update(fs.readFileSync(real)).digest("hex");
 }
 
 let rootAccessErrorLogged = false;
@@ -328,23 +366,25 @@ function registerGate(ctx, config, root, logOnce) {
   try {
     ctx.on("tools/pre-execute", async function (exec, next) {
       try {
-        if (!exec || typeof exec.name !== "string") return await next();
-        if (!root()) return await next();
-        const decision = await evaluateGate({
-          toolName: exec.name,
-          args: exec.arguments,
-          root: root(),
-          sessionId: sessionIdOf(exec),
-          config: config,
-          ctx: ctx,
-          deps: { verify: makeVerifier(config, root()) },
-        });
-        if (decision && typeof decision.kind === "string") return decision;
-        return await next();
+        const activeRoot = root();
+        if (typeof exec?.name === "string" && activeRoot) {
+          const decision = await evaluateGate({
+            toolName: exec.name,
+            args: exec.arguments,
+            root: activeRoot,
+            sessionId: sessionIdOf(exec),
+            config,
+            ctx,
+            deps: { verify: makeVerifier(config, activeRoot) },
+          });
+          if (decision && decision.kind !== "allow") return decision;
+        }
       } catch (error) {
         logOnce("gate", error);
-        return await next();
       }
+      // An ATL pass clears only ATL's restriction. Preserve the host verdict
+      // and propagate downstream failures without invoking another policy twice.
+      return next();
     });
   } catch (error) {
     logOnce("gate", error);
