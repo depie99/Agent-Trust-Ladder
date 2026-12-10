@@ -1,7 +1,7 @@
 name: Verify DSH trust surfaces
 
 # Unit and generated-doc checks for the native DSH bundle. The clean-install
-# conformance needs a prepared 0.2.3-alpha.3 host under .local/ and runs in the
+# conformance needs a prepared 0.2.3-alpha.4 host under .local/ and runs in the
 # development environment; everything here works from a plain checkout.
 on:
   push:
@@ -22,11 +22,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned DSH for the Auto review ordering contract
+      - name: Install pinned DSH for tool policy integration tests
         run: |
           host_version=$(node -p "require('./release/version.json').host")
           npm install --prefix "$RUNNER_TEMP/atl-dsh-host" --no-audit --no-fund "@deepseek-ai/dsh@$host_version"
-      - run: node --test dsh/test/auto_review_order_test.mjs
+      - run: node --test dsh/test/auto_review_order_test.mjs dsh/test/monotonic_guard_test.mjs
         env:
           DSH_HOST_DIR: ${{ runner.temp }}/atl-dsh-host
       - run: node verification/dsh_atl_trust_contract_test.mjs

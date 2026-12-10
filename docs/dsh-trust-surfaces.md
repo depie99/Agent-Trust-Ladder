@@ -229,8 +229,8 @@ ledger and projects the resolved value back to the card. Saved pins and TUI foot
 
 **How config reaches the plugin (verified live on 0.2.3-alpha.4).** Set the plugin's host
 configuration with an id-targeted override in the profile's own `cordis.patch.yml`.
-The settings switches store display preferences in the ledger. To disable the host's
-`tools/pre-execute` listener, set `gate: false` on the plugin row and restart DSH.
+The settings switches store display preferences in the ledger. Setting `gate: false`
+on the plugin row disables the ATL listener, final guard, and delegated tool mask.
 The host ignores `plugins.bundle.config` entries in the profile's `package.json`.
 
 ```yaml
@@ -255,11 +255,19 @@ every fresh answer — answers re-recorded after that recheck fall back to self-
 default fail-closed posture; set `verifyCommand` (for example `node --test`) so a re-sit actually
 runs the project checks.
 
-**Command gating.** The gate covers `action === "command"` as well as edits: a command needs L2
-(`policy.COMMAND_REQUIRED_LEVEL`), read-only tools stay a passthrough, and a command classified
-irreversible (`git reset --hard`, `rm -rf`, force-push, …) is held by the irreversibility cap at L1
-no matter what evidence exists — a person approves it once in the card. The ask names the command;
-before this gate, commands were classified and then ignored.
+**Hard limits on alpha.4.** DSH runs the ATL guard before dispatch, after the permission
+waterfall and any one-time approval. It denies recognized actions that exceed a task-class
+ceiling, irreversible actions classified by ATL, and edits outside the local workspace or
+under `.trust/`. The guard checks every source and destination named by the shipped
+multi-file patch format. Delegated sessions cap at L2. They lose inherited edit tool
+bindings when created, and the final guard also checks callable actions.
+
+**Completion evidence.** For `update_goal` and `team_task_update` with `action: complete`,
+record evidence as `goal:<goal_id>:<revision>` or `team-task:<task_id>:<expected_revision>`.
+Record the answers on the current Git tree and run the configured verifier in the session
+that will request completion. Verification must cover the same evidence, command, and
+tree at dispatch. Missing, stale, or unreadable evidence holds completion. A host approval
+does not satisfy the evidence check. Other actions on these tools retain their host policy.
 
 **Fail-quiet rendering.** The card renders `null` unless the snapshot is healthy (`snapshot.healthy === true`);
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
