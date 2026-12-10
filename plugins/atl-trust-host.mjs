@@ -366,23 +366,25 @@ function registerGate(ctx, config, root, logOnce) {
   try {
     ctx.on("tools/pre-execute", async function (exec, next) {
       try {
-        if (!exec || typeof exec.name !== "string") return await next();
-        if (!root()) return await next();
-        const decision = await evaluateGate({
-          toolName: exec.name,
-          args: exec.arguments,
-          root: root(),
-          sessionId: sessionIdOf(exec),
-          config: config,
-          ctx: ctx,
-          deps: { verify: makeVerifier(config, root()) },
-        });
-        if (decision && typeof decision.kind === "string") return decision;
-        return await next();
+        const activeRoot = root();
+        if (typeof exec?.name === "string" && activeRoot) {
+          const decision = await evaluateGate({
+            toolName: exec.name,
+            args: exec.arguments,
+            root: activeRoot,
+            sessionId: sessionIdOf(exec),
+            config,
+            ctx,
+            deps: { verify: makeVerifier(config, activeRoot) },
+          });
+          if (decision && decision.kind !== "allow") return decision;
+        }
       } catch (error) {
         logOnce("gate", error);
-        return await next();
       }
+      // An ATL pass clears only ATL's restriction. Preserve the host verdict
+      // and propagate downstream failures without invoking another policy twice.
+      return next();
     });
   } catch (error) {
     logOnce("gate", error);

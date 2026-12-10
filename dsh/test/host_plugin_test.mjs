@@ -127,11 +127,11 @@ function gateListener(ctx) {
   return ctx.listeners.find(function (row) { return row.event === "tools/pre-execute"; });
 }
 
-async function decisionFor(ctx, exec) {
+async function decisionFor(ctx, exec, downstream = { kind: "next-sentinel" }) {
   const listener = gateListener(ctx);
   assert.ok(listener, "tools/pre-execute participant must be registered");
   let nextCalls = 0;
-  const sentinel = Object.freeze({ kind: "next-sentinel" });
+  const sentinel = Object.freeze(downstream);
   const decision = await listener.handler(exec, async function () {
     nextCalls += 1;
     return sentinel;
@@ -251,7 +251,7 @@ test("non-edit calls never gate; a gate-off config registers no participant", as
   }
 });
 
-test("S1 through the plugin: stale edit is allowed after one recheck job (no card)", async function () {
+test("S1 through the plugin: a passing recheck preserves a downstream denial", async function () {
   const root = mkRoot();
   try {
     await seed({ root: root, now: NOW - 8 * DAY });
@@ -261,9 +261,9 @@ test("S1 through the plugin: stale edit is allowed after one recheck job (no car
       name: "write",
       arguments: { file_path: "src/app.js" },
       agent: { sessionId: "s1" },
-    });
-    assert.deepEqual(result.decision, { kind: "allow" });
-    assert.equal(result.nextCalls, 0);
+    }, { kind: "deny", reason: "Host denied the call" });
+    assert.equal(result.decision, result.sentinel);
+    assert.equal(result.nextCalls, 1);
     assert.equal(ctx.jobs.specs.length, 1);
     assert.ok(ctx.jobs.specs[0].progress.includes("atl verify T-002 \u00b7 61%"));
   } finally {
