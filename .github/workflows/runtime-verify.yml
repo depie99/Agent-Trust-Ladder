@@ -6,9 +6,10 @@ on:
 
 jobs:
   runtime:
+    name: runtime (${{ matrix.os == 'macos-15' && 'macos-latest' || matrix.os }})
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6

@@ -437,7 +437,7 @@ async function run() {
     record('R23', command.present && commandAttr === 'trust' && /commandview/.test(command.text || ''), { ...command, commandAttr });
     record('R24', tab.present && tab.ladderRows > 0, tab);
 
-    // R25: the plugin's config page renders the card, sheet and five toggles.
+    // R25: the plugin's config page renders the card, sheet and three toggles.
     // The Trust tab may be an overlay with a scrim on this viewport; close it so
     // the Plugins nav is clickable, then proceed.
     await page.keyboard.press('Escape').catch(() => {});
@@ -446,37 +446,35 @@ async function run() {
     await page.waitForTimeout(400);
     await page.getByRole('button', { name: /^Plugins$/ }).first().click({ timeout: 10000 });
     await page.waitForTimeout(2000);
-    const cardSelector = '[data-plugin-package="@depie99/atl-trust-dsh"]';
+    const cardSelector = '[data-plugin-package="@depie99/dsh-atl-trust"]';
     await page.waitForSelector(cardSelector, { timeout: 10000 });
     await page.locator(cardSelector).first().click({ timeout: 10000 });
     await page.waitForTimeout(2000);
     const pluginConfig = await page.evaluate(() => {
       const toggleRows = [...document.querySelectorAll('[data-atl="settings-toggle"]')];
       const controls = toggleRows.map((row) => (row.querySelector('[data-atl="settings-toggle-control"]') || {}).getAttribute ? ({ key: row.getAttribute('data-key'), checked: row.querySelector('[data-atl="settings-toggle-control"]').getAttribute('aria-checked') }) : null);
-      const stretch = document.querySelector('[data-atl="toggle-stretch"]');
       return {
         card: Boolean(document.querySelector('[data-atl="plugin-card"]')),
         sheet: Boolean(document.querySelector('[data-atl="settings-sheet"]')),
         toggles: toggleRows.length,
         controls,
-        stretchLabel: stretch ? (stretch.textContent || '').trim() : null,
         pinsRow: (document.querySelector('[data-atl="settings-toggle"][data-key="pins"]') || {}).innerText || null,
       };
     });
-    record('R25', pluginConfig.card && pluginConfig.sheet && pluginConfig.toggles === 5 && /stretch/.test(String(pluginConfig.pinsRow)), pluginConfig);
+    record('R25', pluginConfig.card && pluginConfig.sheet && pluginConfig.toggles === 3 && pluginConfig.pinsRow === null, pluginConfig);
 
     // Server-side persistence of a toggle flip (the client keeps no local state).
     let togglePersisted = null;
     try {
       const before = await page.evaluate(async () => { const response = await fetch('api/atl/trust/snapshot'); const body = await response.json(); return body.config; });
-      const pinsBefore = before.surfaces.find((surface) => surface.id === 'pins').enabled;
-      await page.locator('[data-atl="settings-toggle"][data-key="pins"] [data-atl="settings-toggle-control"]').first().click();
+      const verdictBefore = before.surfaces.find((surface) => surface.id === 'verdict').enabled;
+      await page.locator('[data-atl="settings-toggle"][data-key="verdict"] [data-atl="settings-toggle-control"]').first().click();
       await page.waitForTimeout(1500);
       const after = await page.evaluate(async () => { const response = await fetch('api/atl/trust/snapshot'); const body = await response.json(); return body.config; });
-      const pinsAfter = after.surfaces.find((surface) => surface.id === 'pins').enabled;
-      togglePersisted = pinsAfter !== pinsBefore;
+      const verdictAfter = after.surfaces.find((surface) => surface.id === 'verdict').enabled;
+      togglePersisted = verdictAfter !== verdictBefore;
       // Restore.
-      await page.locator('[data-atl="settings-toggle"][data-key="pins"] [data-atl="settings-toggle-control"]').first().click();
+      await page.locator('[data-atl="settings-toggle"][data-key="verdict"] [data-atl="settings-toggle-control"]').first().click();
     } catch (error) { togglePersisted = 'error: ' + String(error).slice(0, 120); }
     record('R25-persist', togglePersisted === true, { togglePersisted });
 

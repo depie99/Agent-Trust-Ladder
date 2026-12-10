@@ -141,6 +141,7 @@ export function buildPackage(options) {
     const source = path.join(atlRoot, 'dsh/web', asset);
     if (fs.existsSync(source)) fs.copyFileSync(source, path.join(options.out, 'dsh/web', asset));
   }
+  fs.copyFileSync(path.join(here, 'README.md'), path.join(options.out, 'README.md'));
   // Package manifest.
   const manifest = {
     name: PACKAGE_NAME,

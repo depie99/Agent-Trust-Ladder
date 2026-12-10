@@ -3,17 +3,16 @@
 // dsh_trust_install_test.mjs - P5 clean-install conformance for the ATL DSH
 // trust surfaces (atl-marketplace #12/#13/#14: clean install + plugin config).
 //
-// It proves, against the REAL built package and the REAL DSH 0.2.3-alpha.3
+// It proves, against the REAL built package and the REAL release-pinned DSH
 // host, on a COPY of the prepared DSH_HOME, with a free ephemeral port:
 //   1. the package builds from dsh/packaging/build-atl-trust-package.mjs
 //      (real host plugin, never the --probe-host fixture),
 //   2. npm installs the tarball into the web profile and the bundle is added
 //      to dsh.profile.bundles,
-//   3. the host reports 0.2.3-alpha.3 and the plugin is in --dump-config,
+//   3. the host reports the release-pinned version and the plugin is in --dump-config,
 //   4. the host boots and GET /api/atl/trust/snapshot answers with a JSON
 //      snapshot only behind the token fence (no cookie => refused),
-//   5. plugins.bundle.config renders the ATL card with the five toggles,
-//      including the stretch-labelled "Evidence pins and PR gate (stretch)" row,
+//   5. plugins.bundle.config renders the ATL card with three settings switches,
 //   6. npm uninstall + bundle removal leaves the host booting clean.
 //
 // No skips. Every step that shells out prints the exact command and exit status
@@ -32,27 +31,24 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ATL = path.resolve(HERE, "..");
 const WORKSPACE = path.resolve(ATL, "..");
-const ALPHA3 = path.join(WORKSPACE, ".local/dsh-alpha3");
-const DSH_CLI = path.join(ALPHA3, "node_modules/@deepseek-ai/dsh/lib/bin.js");
+const RELEASE = JSON.parse(fs.readFileSync(path.join(ATL, "release/version.json"), "utf8"));
+const HOST_INSTALL = path.join(WORKSPACE, ".local", "dsh-" + RELEASE.host);
+const DSH_CLI = path.join(HOST_INSTALL, "node_modules/@deepseek-ai/dsh/lib/bin.js");
 const HOME_SRC = path.join(WORKSPACE, ".local/dsh-home");
 const SCRATCH = path.join(WORKSPACE, ".local/scratch/install-test");
 const HOME = path.join(SCRATCH, "dsh-home");
 const PROFILE = path.join(HOME, "profiles/web");
 const PROFILE_PKG = path.join(PROFILE, "package.json");
+const ROOT_PATCH = path.join(SCRATCH, "trust-root.yml");
 const PKG_OUT = path.join(SCRATCH, "atl-trust-dsh-build");
 const NPM_CACHE = path.join(WORKSPACE, ".local/npm-cache");
 const BUILD_SCRIPT = path.join(ATL, "dsh/packaging/build-atl-trust-package.mjs");
-const EXPECTED_HOST_VERSION = "0.2.3-alpha.3";
-const PACKAGE_NAME = "@depie99/atl-trust-dsh";
-// PACKAGE_VERSION is derived from the built package manifest below; never hand-maintained.
+const PACKAGE_NAME = "@depie99/dsh-atl-trust";
 const HOST_ROW_ID = "atl-trust";
-const STRETCH_LABEL = "Evidence pins and PR gate (stretch)";
 const TOGGLE_LABELS = [
   "Verdict in chat",
-  "ATL gate",
+  "Gate indicators",
   "Session panel section",
-  STRETCH_LABEL,
-  "TUI footer field",
 ];
 const LOG = [];
 
@@ -209,9 +205,10 @@ class HostProcess {
     this.exit = null;
     this.command = "";
   }
-  async start(port, cwd) {
-    this.command = "cd " + (cwd || WORKSPACE) + " && " + process.execPath + " " + DSH_CLI + " web --no-open --port " + port;
-    this.child = spawn(process.execPath, [DSH_CLI, "web", "--no-open", "--port", String(port)], {
+  async start(port, cwd, patch) {
+    const args = [DSH_CLI, "--profile", "web", ...(patch ? ["--patch", patch] : []), "--no-open", "--port", String(port)];
+    this.command = "cd " + (cwd || WORKSPACE) + " && " + [process.execPath, ...args].join(" ");
+    this.child = spawn(process.execPath, args, {
       cwd: cwd || WORKSPACE,
       env: { ...process.env, DSH_HOME: HOME },
       stdio: ["ignore", "pipe", "pipe"],
@@ -299,7 +296,8 @@ async function assertSnapshotFence(host, cookie, label) {
 
 async function assertConfigCard(host, stepLabel) {
   const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  const browser = await chromium.launch({ headless: true, executablePath });
   const context = await browser.newContext();
   const page = await context.newPage();
   const consoleLines = [];
@@ -308,17 +306,30 @@ async function assertConfigCard(host, stepLabel) {
   try {
     await page.goto(host.tokenUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.goto(host.url, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
-    // The first-run "Preview Notice" dialog blocks pointer events until dismissed.
-    const notice = page.getByRole("dialog").filter({ hasText: /Preview Notice/i });
-    if ((await notice.count()) > 0) {
-      const dismiss = notice.getByRole("button", { name: /continue|got it|okay|understand/i });
-      if ((await dismiss.count()) > 0) {
-        await dismiss.first().click({ timeout: 10000 });
-        log("  [" + stepLabel + "] dismissed the first-run Preview Notice");
-      }
-    }
-    // Open the host Plugins page from the sidebar (the row is a button labelled "Plugins").
+    // The host hydrates its first-run overlay after the shell. On alpha.4 the
+    // overlay has no dialog role, and its button can appear after the sidebar.
+    const continueButton = page.getByText("Continue", { exact: true }).first();
+    const dismissPreview = async (timeout) => {
+      const visible = await continueButton.waitFor({ state: "visible", timeout }).then(() => true, () => false);
+      if (!visible) return false;
+      await continueButton.click({ timeout: 10000 });
+      await continueButton.waitFor({ state: "hidden", timeout: 10000 });
+      log("  [" + stepLabel + "] dismissed the first-run Preview Notice");
+      return true;
+    };
+    const loginHeading = page.getByRole("heading", { name: "Get started", exact: true });
+    const dismissLogin = async (timeout) => {
+      const visible = await loginHeading.waitFor({ state: "visible", timeout }).then(() => true, () => false);
+      if (!visible) return false;
+      const login = page.locator('[role="presentation"]').filter({ has: loginHeading });
+      await login.getByRole("button", { name: "Close", exact: true }).first().click({ timeout: 10000 });
+      await loginHeading.waitFor({ state: "hidden", timeout: 10000 });
+      log("  [" + stepLabel + "] closed the optional sign-in prompt without credentials");
+      return true;
+    };
+    await dismissPreview(8000);
+    await dismissLogin(8000);
+    // Open the host Plugins page after the first-run overlays have cleared.
     const pluginsNav = [
       page.getByLabel("Plugins", { exact: true }),
       page.getByRole("button", { name: /^plugins$/i }),
@@ -327,17 +338,25 @@ async function assertConfigCard(host, stepLabel) {
       page.getByText("Plugins", { exact: true }),
     ];
     let opened = false;
+    let clickError;
     for (const locator of pluginsNav) {
       if ((await locator.count()) === 0) continue;
       try {
-        await locator.first().click({ timeout: 10000 });
+        await locator.first().click({ timeout: 5000 });
         opened = true;
         break;
-      } catch {
-        /* try the next candidate */
+      } catch (error) {
+        clickError = error;
+        const previewDismissed = await dismissPreview(1000);
+        const loginDismissed = await dismissLogin(1000);
+        if (previewDismissed || loginDismissed) {
+          await locator.first().click({ timeout: 10000 });
+          opened = true;
+          break;
+        }
       }
     }
-    if (!opened) throw new Error("could not open the Plugins page from the sidebar");
+    if (!opened) throw new Error("could not open the Plugins page from the sidebar: " + (clickError?.message ?? "no matching control"));
     await page.getByText("Installed plugins").first().waitFor({ timeout: 30000 }).catch(() => {});
     // Open the installed ATL bundle's detail page (label is the package name).
     const bundleLinks = [
@@ -359,31 +378,26 @@ async function assertConfigCard(host, stepLabel) {
     await page.waitForSelector('[data-atl="settings-toggle"]', { timeout: 90000 });
     const card = await page.locator('[data-atl="plugin-card"]').first().innerText().catch(() => "");
     assert.match(card, /Agent Trust Ladder/, "the ATL card title is missing");
-    const toggles = page.locator('[data-atl="settings-toggle"]');
-    const count = await toggles.count();
-    assert.equal(count, 5, "expected exactly 5 config toggles, found " + count);
-    const labels = [];
-    for (let index = 0; index < count; index += 1) {
-      const toggle = toggles.nth(index);
-      const label = (await toggle.locator('[data-atl="toggle-label"]').first().innerText()).trim();
-      // The stretch row nests its tag inside the label; strip it before comparing.
-      labels.push(label.replace(/\s+/g, " ").replace(/stretch$/, "").trim());
-      const control = toggle.locator('[data-atl="settings-toggle-control"]');
-      assert.equal(await control.count(), 1, "toggle " + index + " has no switch control");
-      assert.equal(await control.getAttribute("role"), "switch", "toggle " + index + " control is not a switch");
+    for (const width of [1280, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      const toggles = page.locator('[data-atl="settings-toggle"]');
+      const count = await toggles.count();
+      assert.equal(count, TOGGLE_LABELS.length, "unexpected settings switch count at width " + width);
+      const labels = [];
+      for (let index = 0; index < count; index += 1) {
+        const toggle = toggles.nth(index);
+        labels.push(await toggle.locator('[data-atl="toggle-label"]').innerText());
+        const control = toggle.getByRole("switch");
+        await control.scrollIntoViewIfNeeded();
+        await control.click({ trial: true });
+        const box = await control.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= width, "switch clipped at width " + width);
+      }
+      assert.deepEqual(labels, TOGGLE_LABELS);
+      assert.equal(await page.locator('[data-atl="settings-toggle"][data-key="pins"], [data-atl="settings-toggle"][data-key="tuiField"]').count(), 0);
+      assert.ok(await page.locator('[data-atl="settings-sheet"]').isVisible(), "settings sheet did not render");
     }
-    for (const expected of TOGGLE_LABELS) {
-      assert.ok(labels.includes(expected), "config toggle '" + expected + "' is missing; rendered: " + JSON.stringify(labels));
-    }
-    const stretchRow = toggles.nth(3);
-    assert.match(
-      (await stretchRow.innerText()).replace(/\s+/g, " "),
-      /Evidence pins and PR gate \(stretch\)/,
-      "the fourth toggle is not the stretch-labelled pins row",
-    );
-    const stretchTags = await stretchRow.locator('[data-atl="toggle-stretch"]').allInnerTexts();
-    assert.deepEqual(stretchTags.map((text) => text.trim()), ["stretch"], "the pins toggle does not carry the stretch tag");
-    assert.ok((await page.locator('[data-atl="settings-sheet"]').count()) > 0, "the plugins.bundle.config sheet did not render");
+    const labels = await page.locator('[data-atl="toggle-label"]').allInnerTexts();
     log("  [" + stepLabel + "] card: " + JSON.stringify(card.replace(/\s+/g, " ").slice(0, 120)));
     log("  [" + stepLabel + "] toggles: " + JSON.stringify(labels));
     return { labels, card };
@@ -415,15 +429,19 @@ async function main() {
     // ---- preconditions ----------------------------------------------------
     for (const [label, target] of [
       ["ATL package builder", BUILD_SCRIPT],
-      ["DSH 0.2.3-alpha.3 CLI", DSH_CLI],
+      ["DSH " + RELEASE.host + " CLI", DSH_CLI],
       ["prepared DSH_HOME", path.join(HOME_SRC, "profiles/web/package.json")],
-      ["web profile node_modules", path.join(HOME_SRC, "profiles/web/node_modules/@deepseek-ai/dsh-web-app")],
     ]) {
       assert.ok(fs.existsSync(target), label + " is missing: " + target);
     }
-    assert.match(process.version, /^v(2[2-9]|[3-9]\d)\./, "Node 22+ is required, got " + process.version);
+    const hostVersion = run(process.execPath, [DSH_CLI, "--version"], { env: { DSH_HOME: HOME_SRC } });
+    assert.equal(hostVersion.stdout.trim(), RELEASE.host, "wrong workspace-local DSH version");
+    log("VERSION " + hostVersion.command + " -> " + hostVersion.stdout.trim());
     const hostSrcPackageBefore = fs.readFileSync(path.join(HOME_SRC, "profiles/web/package.json"), "utf8");
-    pass("preconditions: builder, alpha.3 CLI, prepared DSH_HOME, Node " + process.version);
+    pass("preconditions: builder, pinned DSH " + RELEASE.host + ", prepared DSH_HOME, Node " + process.version);
+
+    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    fs.mkdirSync(SCRATCH, { recursive: true });
 
     // ---- 1. build the real package ----------------------------------------
     const build = run(process.execPath, [BUILD_SCRIPT, "--out", PKG_OUT, "--force", "--tarball"], { cwd: WORKSPACE });
@@ -434,9 +452,10 @@ async function main() {
     assert.ok(report.tarball && fs.existsSync(report.tarball), "the builder reported no tarball");
     const builtManifest = JSON.parse(fs.readFileSync(path.join(PKG_OUT, "package.json"), "utf8"));
     assert.equal(builtManifest.name, PACKAGE_NAME);
-    assert.match(builtManifest.version, /^\d+\.\d+\.\d+$/, "package version is not semver");
-    const PACKAGE_VERSION = builtManifest.version;
+    assert.equal(builtManifest.version, RELEASE.plugin, "package version differs from the release pin");
+    assert.equal(builtManifest.engines.node, RELEASE.node, "package Node engine differs from the release pin");
     assert.equal(builtManifest.dsh.bundle.patch, "./cordis.patch.yml");
+    assert.ok(fs.existsSync(path.join(PKG_OUT, "README.md")), "the build is missing the setup guide");
     const mainEntry = typeof builtManifest.main === "string" ? builtManifest.main : builtManifest.exports && builtManifest.exports["."];
     assert.equal(typeof mainEntry, "string", "the package manifest declares no main entry");
     assert.ok(fs.existsSync(path.resolve(PKG_OUT, mainEntry)), "the package main entry does not exist: " + mainEntry);
@@ -448,11 +467,9 @@ async function main() {
     assert.ok(patchText.includes('name: "' + PACKAGE_NAME + '"'), "bundle patch does not name " + PACKAGE_NAME);
     log("  package: " + builtManifest.name + "@" + builtManifest.version + " tarball " + report.tarball);
     log("  host row: " + HOST_ROW_ID + " -> " + PACKAGE_NAME);
-    pass("build: real " + PACKAGE_NAME + "@" + PACKAGE_VERSION + " from dsh/packaging (probe=false)");
+    pass("build: real " + PACKAGE_NAME + "@" + RELEASE.plugin + " from dsh/packaging (probe=false)");
 
     // ---- 2. fresh DSH_HOME copy + npm install + bundle registration --------
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
-    fs.mkdirSync(SCRATCH, { recursive: true });
     fs.cpSync(HOME_SRC, HOME, { recursive: true, verbatimSymlinks: true });
     assert.ok(fs.existsSync(PROFILE_PKG), "the copied DSH_HOME has no web profile package.json");
     const npmEnv = { npm_config_cache: NPM_CACHE, npm_config_update_notifier: "false" };
@@ -466,11 +483,13 @@ async function main() {
     const install = run("npm", ["install", "--prefix", PROFILE, "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=error", report.tarball], { env: npmEnv });
     log("INSTALL " + install.command + " [exit 0]");
     const installedPkg = JSON.parse(fs.readFileSync(path.join(PROFILE, "node_modules", PACKAGE_NAME, "package.json"), "utf8"));
-    assert.equal(installedPkg.version, PACKAGE_VERSION);
+    assert.equal(installedPkg.name, PACKAGE_NAME);
+    assert.equal(installedPkg.version, RELEASE.plugin);
     const bundlesBefore = bundleList();
     assert.ok(!bundlesBefore.includes(PACKAGE_NAME), "the copy already listed the ATL bundle");
     setBundleList(bundlesBefore.concat([PACKAGE_NAME]));
     assert.deepEqual(bundleList().slice(-1), [PACKAGE_NAME]);
+    assert.ok(fs.existsSync(path.join(PROFILE, "node_modules", PACKAGE_NAME, "README.md")), "the installed package is missing the setup guide");
     pass("npm install into profiles/web + dsh.profile.bundles += " + PACKAGE_NAME);
 
     // ---- 2b. seed a healthy ATL workspace ---------------------------------
@@ -485,23 +504,20 @@ async function main() {
     log("SEED " + seeded.root + " (" + seeded.created.join(", ") + ")");
     pass("seed: healthy ATL ledger via dsh/conformance/seed.mjs (real ledger/engine APIs)");
 
-    // ---- 3. host version + --dump-config ----------------------------------
-    const version = run(process.execPath, [DSH_CLI, "--version"], { env: { DSH_HOME: HOME } });
-    assert.ok(version.stdout.includes(EXPECTED_HOST_VERSION), "host version is not " + EXPECTED_HOST_VERSION + ": " + version.stdout.trim());
-    assert.ok(fs.realpathSync(DSH_CLI).includes(".local/dsh-alpha3"), "the CLI is not the workspace-local alpha.3 install");
-    log("VERSION " + version.command + " -> " + version.stdout.trim());
+    // ---- 3. resolved profile composition ----------------------------------
     const dumpEnv = { DSH_HOME: HOME, NO_COLOR: "1" };
-    const dump = run(process.execPath, [DSH_CLI, "--profile", "web", "--dump-config"], { env: dumpEnv });
+    fs.writeFileSync(ROOT_PATCH, "- id: atl-trust\n  config:\n    root: " + JSON.stringify(seeded.root) + "\n");
+    const dump = run(process.execPath, [DSH_CLI, "--profile", "web", "--patch", ROOT_PATCH, "--dump-config"], { env: dumpEnv });
     assert.ok(dump.stdout.includes(PACKAGE_NAME), "--dump-config does not list " + PACKAGE_NAME);
     assert.ok(dump.stdout.includes(HOST_ROW_ID), "--dump-config does not list the " + HOST_ROW_ID + " row");
     log("DUMPCONFIG " + dump.command + " [exit 0] lists " + PACKAGE_NAME + " / " + HOST_ROW_ID);
-    pass("host reports " + EXPECTED_HOST_VERSION + " and --dump-config lists the installed bundle");
+    pass("host reports " + RELEASE.host + " and --dump-config lists the installed bundle");
 
     // ---- 4. boot on a free ephemeral port ---------------------------------
     const port = await pickPort();
-    host = await new HostProcess().start(port, seeded.root);
+    host = await new HostProcess().start(port, seeded.root, ROOT_PATCH);
     log("BOOT " + host.command + " -> " + host.url);
-    pass("boot: alpha.3 web on ephemeral port " + port + " with the temp DSH_HOME");
+    pass("boot: pinned DSH web on ephemeral port " + port + " with the temp DSH_HOME");
 
     // ---- 5. snapshot route behind the token fence --------------------------
     const cookie = await authenticate(host);
@@ -509,9 +525,9 @@ async function main() {
     log("  snapshot: healthy=" + fence.snapshot.healthy + " rung=" + JSON.stringify(fence.snapshot.rung));
     pass("GET /api/atl/trust/snapshot: token fence refused the anonymous call, answered JSON behind it");
 
-    // ---- 6. plugins.bundle.config card with the five toggles ---------------
+    // ---- 6. plugins.bundle.config card with three toggles ---------------
     await assertConfigCard(host, "config-card");
-    pass("plugins.bundle.config renders the ATL card with 5 toggles incl the stretch pins row");
+    pass("plugins.bundle.config renders the ATL card with three settings switches and no unsupported controls");
 
     // ---- 7. uninstall leaves the host booting clean ------------------------
     await host.stop();

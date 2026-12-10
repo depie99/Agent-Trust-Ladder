@@ -350,7 +350,7 @@ const ROWS = [
   /* R22 */ { ...ROW_CONTRACT[21], static: [present(/commands\.register/, 'ctx.commands.register'), present(/\/trust/, '/trust command'), present(/\/gates/, '/gates command'), present(/--dsw-alias-menu-icon/, 'menu icon token')] },
   /* R23 */ { ...ROW_CONTRACT[22], static: [present(/conversation\.chat\.commandview/, 'commandview registration')] },
   /* R24 */ { ...ROW_CONTRACT[23], static: [present(/sidebar\.right\.pane\.tab/, 'right pane tab registration'), present(/SidebarRightTabRegistry|sidebarRightTabs/, 'SidebarRightTabRegistry'), present(/--dsw-alias-bg-layer-1/, 'bg layer 1 token')] },
-  /* R25 */ { ...ROW_CONTRACT[24], static: [present(/plugins\.bundle\.config/, 'plugins.bundle.config registration'), present(/stretch/, 'stretch-labelled toggle'), present(/--dsw-alias-bg-layer-2/, 'bg layer 2 token')] },
+  /* R25 */ { ...ROW_CONTRACT[24], static: [present(/plugins\.bundle\.config/, 'plugins.bundle.config registration'), absent(/Evidence pins and PR gate/i, 'unimplemented pins toggle'), present(/--dsw-alias-bg-layer-2/, 'bg layer 2 token')] },
   /* R26 */ { ...ROW_CONTRACT[25], static: [absent(/forge\.change-request\.card\.actions/, 'forge change-request registration'), absent(/Merge lock/i, 'merge lock UI')] },
   /* R27 */ { ...ROW_CONTRACT[26], static: [absent(/forge\.diff\.line\.annotation/, 'forge diff annotation registration'), absent(/Diff evidence pins/i, 'diff evidence pins UI')] },
   /* R28 */ { ...ROW_CONTRACT[27], static: [absent(/forge\.changes\.toolbar/, 'forge toolbar registration'), absent(/Lens · Trust/i, 'Lens toolbar UI')] },

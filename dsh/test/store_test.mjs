@@ -131,7 +131,7 @@ test("missing ledger is healthy:false with the empty-safe frozen projection", as
     assert.equal(snapshot.recheck, null);
     assert.equal(snapshot.receipt, null);
     assert.deepEqual(snapshot.trustTab, null);
-    assert.equal(snapshot.config.surfaces.length, 5);
+    assert.equal(snapshot.config.surfaces.length, 3);
     assert.equal(snapshot.config.anyStretchEnabled, false);
   } finally {
     cleanup(root);
@@ -199,9 +199,9 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     // (no verifier has run), and the why-not list says exactly that.
     assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: self-attested cap at L2" }]);
 
-    assert.equal(snapshot.config.surfaces.length, 5);
+    assert.equal(snapshot.config.surfaces.length, 3);
     assert.deepEqual(snapshot.config.surfaces.map(function (surface) { return surface.id; }),
-      ["verdict", "gate", "panel", "pins", "tuiField"]);
+      ["verdict", "gate", "panel"]);
     assert.equal(snapshot.config.anyStretchEnabled, false);
     assert.equal(snapshot.sessionMarker.pendingGate, false);
     assert.equal(snapshot.sessionMarker.idle, true);
@@ -339,13 +339,14 @@ test("evidence gates name the missing and stale question keys", function () {
   assert.match(formatGatesReport(incomplete), /missing evidence: why, what-could-break, downstream-impact, objective-achieved/);
 });
 
-test("toggle events override the plugin config and mark the stretch row", function () {
+test("toggle events override settings and legacy pins records are ignored", function () {
   const config = resolveConfig({ pluginConfig: { gate: false }, events: [] });
   assert.equal(config.surfaces.find(function (surface) { return surface.id === "gate"; }).enabled, false);
   assert.equal(config.anyStretchEnabled, false);
-  const enabled = resolveConfig({ pluginConfig: {}, events: [{ type: "toggle", payload: { id: "pins", enabled: true } }] });
-  assert.equal(enabled.surfaces.find(function (surface) { return surface.id === "pins"; }).enabled, true);
-  assert.equal(enabled.anyStretchEnabled, true);
+  const enabled = resolveConfig({ pluginConfig: { pins: true, panel: false }, events: [{ type: "toggle", payload: { id: "pins", enabled: true } }, { type: "toggle", payload: { id: "panel", enabled: true } }] });
+  assert.equal(enabled.surfaces.find(function (surface) { return surface.id === "pins"; }), undefined);
+  assert.equal(enabled.toggles.panel, true);
+  assert.equal(enabled.anyStretchEnabled, false);
   const unknown = resolveConfig({ pluginConfig: {}, events: [{ type: "toggle", payload: { id: "nope", enabled: true } }] });
   assert.equal(unknown.surfaces.length, CONFIG_TOGGLES.length);
   assert.equal(unknown.anyStretchEnabled, false);

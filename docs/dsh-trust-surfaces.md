@@ -2,12 +2,12 @@
 
 Documented by P5 (builder-market) for atl-marketplace issues **#12** (host tasks/approvals),
 **#13** (plugin-mode settings on `plugins.bundle.config`) and **#14** (registrations that target
-host contracts): what a clean install needs, the exact commands, the profile layout, the five
+host contracts): what a clean install needs, the exact commands, the profile layout, the three
 config toggles, the conformance command and the pin notes behind it.
 
-Everything below was run in this workspace on 2026-12-04; the executable proof is
-`Agent-Trust-Ladder/verification/dsh_trust_install_test.mjs` (see
-[Verification](#8-verification)).
+This guide installs a local tarball. It does not assume the package is published on npm
+or available in Discover. See the [release evidence](../release-evidence/0.10.0.md) and
+the executable [clean-install check](#8-verification).
 
 ---
 
@@ -15,35 +15,22 @@ Everything below was run in this workspace on 2026-12-04; the executable proof i
 
 | Item | Pin | Where verified |
 |---|---|---|
-| DSH host | `@deepseek-ai/dsh` **0.2.3-alpha.3**, tag `dsh-v0.2.3-alpha.3`, commit `841f76d3c51966375ebed9b25512ebce4ac02079` | `.local/dsh-alpha3` (workspace-local install); every live check in the conformance test asserts `--version` = `0.2.3-alpha.3` before booting |
-| ATL | `@depie99/atl` **0.2.0**, workspace repo at `b856f9b` | `Agent-Trust-Ladder/package.json` |
+| DSH host | `@deepseek-ai/dsh` **0.2.3-alpha.4** | Workspace-local install under `.local/dsh-0.2.3-alpha.4` |
+| Node | `^24.22.3 \|\| >=26.13.1` | Release manifest and built package engine |
+| Trust plugin | `@depie99/dsh-atl-trust` **0.10.0** | Local tarball built from this checkout |
 
-### Pin notes (from `REFERENCES-DIFF.md`)
-
-- **D-01 - the session host is not the pin.** The live interactive session runs DSH
-  **0.2.2-rc.5**. That host is never used as evidence. Every install/boot check in this document
-  uses the workspace-local 0.2.3-alpha.3 install at `.local/dsh-alpha3` and asserts
-  `dsh --version` before it proceeds. See `REFERENCES-DIFF.md` D-01.
-- **D-02 - the dsh-TUI pin pair.** The dsh-TUI pin (`86b83c1d`) validates DSH 0.2.2-rc.5; at
-  0.2.3-alpha.3 the TUI boots with a drift **notice**, not a hard failure. Web conformance runs at
-  alpha.3; the TUI path records the notice explicitly. See `REFERENCES-DIFF.md` D-02.
-- The npm cache at `~/.npm` is read-only in this environment. Every `npm` command below sets
-  `npm_config_cache` to the workspace cache `.local/npm-cache`. `dsh plugin add` forwards to
-  **pnpm**, whose store lock fails on the read-only filesystem (`ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK`),
-  which is why the documented path installs with `npm` directly into the profile (see §4).
+The runner reads the host and plugin versions from [`release/version.json`](../release/version.json)
+and checks the actual CLI version before building. It does not use the interactive DSH host
+or verify TUI compatibility. The npm commands below use a workspace-local cache and install
+directly into a disposable profile, without changing the user's default DSH profile.
 
 ---
 
 ## 2. What ships
 
-Two packages carry the native surfaces. The clean-install conformance test builds and installs the
-second one (the installable web bundle); the first is the ATL repo package that carries the bundle
-composition for the repo root.
-
-| Artifact | Package / version | Entry points | Role |
-|---|---|---|---|
-| ATL repo package | `@depie99/atl` 0.2.0 | `dsh.bundle.patch: ./cordis.patch.yml` (inserts `atl-trust-host -> @depie99/atl/host` and `atl-trust-tui -> @depie99/atl/tui`), `exports["./host"]`, `exports["./tui"]`; `dsh-plugin.json` id `com.depie99.atl` (dsh-TUI manifest 0.15) | the ATL package itself; the bundle row composition a profile needs |
-| Installable web bundle | `@depie99/atl-trust-dsh` 0.9.0 | `main: ./host.mjs`, `exports["./client"]: ./client.js`, `dsh.client.platform: web`, `dsh.bundle.patch: ./cordis.patch.yml` (inserts `atl-trust -> @depie99/atl-trust-dsh`) | the package the conformance test installs: host plugin + React client half |
+The trust-only tarball contains the host plugin and its web client. It does not install
+or require the Control Plane (`@depie99/atl-plugin`); the root checkout package
+(`@depie99/atl`) is not the tarball tested here.
 
 **Ledger location (0.9.7).** The trust ledger lives in `.trust/manager/dsh/` (`state.json`,
 `receipts.jsonl`, `receipt.json`, `state.lock`, `tmp/`). ATL Core owns
@@ -51,17 +38,30 @@ composition for the repo root.
 must not share a file. A pre-0.9.7 DSH ledger found at the old path is moved under `dsh/` once,
 and only when it parses as a DSH state - a Core state is never touched.
 
-The manifest id `com.depie99.atl` is the *declarative plugin id*; DSH bundle rows are keyed by the
-**npm package name** (`@depie99/atl-trust-dsh`), which is also the `plugins.bundle.config` key the
-client registers. A DSH profile resolves a bundle row's bare name through the package's
-`exports`/`main`, which is why the built package copies the host plugin to `./host.mjs` and the
-`dsh/lib` tree to `./lib/`.
+The DSH bundle row ID is `atl-trust`. Its package name, `@depie99/dsh-atl-trust`,
+is also the key for the `plugins.bundle.config` slot. The package resolves its host
+entry under `plugins/` and keeps the relative `dsh/lib/` imports intact.
 
 ---
 
 ## 3. Build the installable package
 
 From your workspace root (the directory that contains `Agent-Trust-Ladder/`):
+
+Install the repo's build/test dependencies, then prepare the pinned host and its stock web
+profile. Use a fresh workspace if `.local/dsh-home` already contains a customized profile:
+
+```sh
+WORKSPACE=$PWD
+export npm_config_cache="$WORKSPACE/.local/npm-cache"
+(cd Agent-Trust-Ladder && npm ci)
+npm install --prefix "$WORKSPACE/.local/dsh-0.2.3-alpha.4" --no-audit --no-fund \
+  @deepseek-ai/dsh@0.2.3-alpha.4
+DSH_CLI="$WORKSPACE/.local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js"
+DSH_HOME="$WORKSPACE/.local/dsh-home" node "$DSH_CLI" --profile web --dump-config
+```
+
+Build the real package:
 
 ```sh
 node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
@@ -71,7 +71,7 @@ node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
 - `--out <dir>` - staged package directory. It must be inside the workspace under `.local/` and its
   basename must start with `atl-trust`; anything else is refused.
 - `--force` - replace an existing output directory.
-- `--tarball` - also run `npm pack` and leave `.local/depie99-atl-trust-dsh-0.9.0.tgz`
+- `--tarball` - also run `npm pack` and leave `.local/depie99-dsh-atl-trust-0.10.0.tgz`
   (npm's scoped-package filename).
 - `--probe-host` - **never for installation.** Packages a temporary fixture host when
   `plugins/atl-trust-host.mjs` is missing, and marks the build `probe: true` in
@@ -82,17 +82,18 @@ The command prints one JSON report (`out`, `tarball`, `probe`, `hostSource`, `cl
 
 ```text
 <out>/
-  package.json          name @depie99/atl-trust-dsh, version 0.9.0,
+  package.json          name @depie99/dsh-atl-trust, version 0.10.0,
                         main ./plugins/atl-trust-host.mjs, exports {"./client":"./client.js"},
                         dsh.bundle.patch ./cordis.patch.yml, dsh.client.platform web,
-                        engines.dsh ">=0.2.3-alpha.3 <0.3.0"
+                        engines.dsh ">=0.2.3-alpha.4 <0.2.3-alpha.5"
   plugins/
     atl-trust-host.mjs  copy of plugins/atl-trust-host.mjs; its "../dsh/lib/*.mjs" imports
                         resolve unchanged because the lib tree keeps the repo layout
   dsh/lib/              ledger, lock, policy, engine, store, format, tokens
   dsh/web/              selectors.mjs, styles.mjs
   client.js             esbuild browser CJS in __ModuleLoader__ factory form (react external)
-  cordis.patch.yml      - insert: [{ id: atl-trust, name: "@depie99/atl-trust-dsh" }]
+  cordis.patch.yml      - insert: [{ id: atl-trust, name: "@depie99/dsh-atl-trust" }]
+  README.md             setup, workspace configuration and browser authentication
   atl-build.json        build provenance (including probe:false)
 ```
 
@@ -104,30 +105,31 @@ Never install into `~/.dsh` or into the prepared main test host `.local/dsh-home
 the shared test host keeps its known state:
 
 ```sh
-# 1. fresh DSH_HOME for this install (copy of the prepared host, not a network bootstrap)
-rm -rf .local/scratch/install-test
-mkdir -p .local/scratch/install-test
-cp -a .local/dsh-home .local/scratch/install-test/dsh-home
-HOME_DIR=$PWD/.local/scratch/install-test/dsh-home
+WORKSPACE=$PWD
+# 1. Fresh DSH_HOME for this install (copy of the prepared host).
+mkdir -p "$WORKSPACE/.local/scratch"
+RUN_DIR=$(mktemp -d "$WORKSPACE/.local/scratch/trust-install.XXXXXX")
+cp -a .local/dsh-home "$RUN_DIR/dsh-home"
+HOME_DIR=$RUN_DIR/dsh-home
 PROFILE=$HOME_DIR/profiles/web
 
 # 2. install the real package tarball with npm (workspace cache; ~/.npm is read-only)
 npm_config_cache=$PWD/.local/npm-cache npm install \
   --prefix "$PROFILE" --no-audit --no-fund --prefer-offline \
-  .local/depie99-atl-trust-dsh-0.9.0.tgz
+  "$WORKSPACE/.local/depie99-dsh-atl-trust-0.10.0.tgz"
 
 # 3. register the bundle in the profile (dsh plugin add would do this, but it forwards to pnpm)
-node -e 'const fs=require("fs");const f=process.argv[1];const p=JSON.parse(fs.readFileSync(f,"utf8"));p.dsh=p.dsh||{};p.dsh.profile=p.dsh.profile||{};const b=p.dsh.profile.bundles||[];if(!b.includes("@depie99/atl-trust-dsh"))b.push("@depie99/atl-trust-dsh");p.dsh.profile.bundles=b;fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$PROFILE/package.json"
+node -e 'const fs=require("fs");const f=process.argv[1];const p=JSON.parse(fs.readFileSync(f,"utf8"));p.dsh=p.dsh||{};p.dsh.profile=p.dsh.profile||{};const b=p.dsh.profile.bundles||[];if(!b.includes("@depie99/dsh-atl-trust"))b.push("@depie99/dsh-atl-trust");p.dsh.profile.bundles=b;fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$PROFILE/package.json"
 
 # 4. prove composition without booting (host version first: it must be the pin)
-DSH_HOME=$HOME_DIR node .local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js --version
-DSH_HOME=$HOME_DIR node .local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js \
-  --profile web --dump-config | grep -n '@depie99/atl-trust-dsh'
+DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js \
+  --profile web --dump-config | grep -n '@depie99/dsh-atl-trust'
 
 # 5. seed a healthy ATL workspace the host will boot in. Every ATL surface is
 #    fail-quiet: the config card renders only from a healthy snapshot, and the
 #    seed writes real ledger bytes through the product API (never fixture JSON).
-SEED_ROOT=$PWD/.local/scratch/install-test/atl-workspace
+SEED_ROOT=$RUN_DIR/atl-workspace
 ATL_SEED_ROOT=$SEED_ROOT node --input-type=module -e \
   "import('$PWD/Agent-Trust-Ladder/dsh/conformance/seed.mjs').then(async (m) => { const r = await m.seedScenario('fresh-5of5', { root: process.env.ATL_SEED_ROOT }); console.log('seeded', r.root); })"
 ```
@@ -141,9 +143,11 @@ services it registers nothing (fail quiet), so a wrong row can never break the b
 ## 5. Launch the host
 
 ```sh
-cd "$SEED_ROOT"   # the host roots the ATL ledger at its working directory
-DSH_HOME=$HOME_DIR node "$WORKSPACE/.local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js" \
-  web --no-open --port <free-port>   # 0.2.3-alpha.3 prints the bound URL and the token
+TRUST_PATCH=$RUN_DIR/trust-root.yml
+node -e 'process.stdout.write("- id: atl-trust\n  config:\n    root: " + JSON.stringify(process.argv[1]) + "\n")' \
+  "$SEED_ROOT" > "$TRUST_PATCH"
+DSH_HOME="$HOME_DIR" node "$DSH_CLI" --profile web --patch "$TRUST_PATCH" \
+  --no-open --port 4317  # use another free local port if needed
 ```
 
 Startup prints one line:
@@ -152,8 +156,12 @@ Startup prints one line:
 dsh web: http://127.0.0.1:<port>/?token=<process-token>
 ```
 
-Opening that URL with the token sets the signed process cookie (the **token fence**). The ATL routes
-are host `ctx.connection.fetch` routes behind that same fence:
+Open the printed URL once. DSH exchanges the process token for a signed browser cookie
+and responds with a 303 redirect to the clean URL. A restart prints a new token. An
+existing browser cookie can survive the restart while it remains valid and the DSH home
+retains its signing credentials. New browser profiles use the current printed link.
+
+The ATL routes use the same host authentication fence:
 
 | Route | Method | Behaviour |
 |---|---|---|
@@ -164,10 +172,9 @@ are host `ctx.connection.fetch` routes behind that same fence:
 Without the process cookie the route is refused by the host (401/403, or a redirect to the token
 page) - never `200`. The conformance test asserts both sides of that fence.
 
-The working directory matters: the host plugin resolves its ATL root from its config, else
-`process.cwd()`, and the store is healthy only when `.trust/` bytes exist there. Booted in a
-workspace without them the snapshot is still a valid `200` with `healthy: false`, and every ATL
-surface (including the config card) hides by design. Seed the workspace first (section 4 step 5).
+The patch anchors the plugin to the seeded workspace. Without an explicit `root`
+the plugin uses the host workspace registry, not the current directory. Without a
+healthy snapshot, the Trust surfaces hide by design.
 
 ---
 
@@ -180,12 +187,12 @@ surface (including the config card) hides by design. Seed the workspace first (s
   storages/workspace.json
   profiles/web/
     package.json          # "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-base",
-                          #   "@deepseek-ai/dsh-web-app", "@depie99/atl-trust-dsh"] } }
+                          #   "@deepseek-ai/dsh-web-app", "@depie99/dsh-atl-trust"] } }
     package-lock.json
     cordis.yml            # profile root entry list (empty; patches compose it)
     cordis.patch.yml      # profile's own overlay
     node_modules/
-      @depie99/atl-trust-dsh/   {package.json, plugins/atl-trust-host.mjs, dsh/lib/, dsh/web/,
+      @depie99/dsh-atl-trust/   {package.json, plugins/atl-trust-host.mjs, dsh/lib/, dsh/web/,
                                  client.js, cordis.patch.yml}
       @deepseek-ai/dsh-base/  @deepseek-ai/dsh-web-app/  ...
 ```
@@ -195,40 +202,36 @@ Composition order: the profile's ordered bundles (each bundle's `dsh.bundle.patc
 
 ---
 
-## 7. The five toggles on `plugins.bundle.config`
+## 7. The three toggles on `plugins.bundle.config`
 
 The client half registers the keyed `plugins.bundle.config` slot with
-`key = "@depie99/atl-trust-dsh"` and renders the ATL card only for `view === "page"`. The card
-carries exactly five rows; the fourth is the stretch row and is tagged `stretch` in the UI:
+`key = "@depie99/dsh-atl-trust"` and renders the ATL card only for `view === "page"`. The card
+carries three rows:
 
 | # | key | Label (rendered) | Description | Slot | Default |
 |---|---|---|---|---|---|
 | 1 | `verdict` | Verdict in chat | Verdict card after each finished turn | `conversation.chat.turnTail` | on |
-| 2 | `gate` | ATL gate | Asks before calls above the earned rung; rechecks stale evidence first; renders the proposed change inside the host approval card | `tools/pre-execute · conversation.input.left · conversation.approval.detail` | on |
-| 3 | `panel` | Session panel section | Trust section, indicator mark and row details | `conversation.session.panel.*` | on |
-| 4 | `pins` | **Evidence pins and PR gate (stretch)** | Experimental forge slots; needs Change requests & worktrees | `forge.diff.line.annotation · card.actions` | off (stretch) |
-| 5 | `tuiField` | TUI footer field | ATL field in the dsh-TUI footer | `tuiStatus.setField` | on |
+| 2 | `gate` | Gate indicators | Shows the gate indicators and approval detail on host surfaces that support them | `conversation.input.left · conversation.approval.detail` | on |
+| 3 | `panel` | Session panel section | Trust section and row details | `conversation.session.panel.*` | on |
 
-The five keys are the host plugin's own `Config` keys (`gate, verdict, panel, pins, tuiField`), so a
-toggle writes `{action: "toggle", id, enabled}` straight into the plugin Config; a write is refused
-only when the host schema rejects the value.
+The settings switches post a toggle action to the host. The host appends the change to the
+ledger and projects the resolved value back to the card. Saved pins and TUI footer toggle events are ignored.
 
 ### Other Config keys
 
 | key | Meaning | Default |
 |---|---|---|
-| `root` | Workspace the ledger is anchored at; empty means the host working directory | `""` |
+| `root` | Workspace the ledger is anchored at; empty uses the host workspace registry | `""` |
 | `taskClass` | Which class ceiling applies when the path does not imply one | `feature_work` |
 | `staleDays` | Evidence TTL | `7` |
 | `ladderFile` | Ladder prose referenced by receipts | `references/ladder.md` |
 | `verifyCommand` | Command a recheck runs in `root`; its exit status is the verdict | `""` |
 
-**How config reaches the plugin (verified live on 0.2.3-alpha.4).** The host reads these keys from
-the plugin's row config only, and a row's config is set with an **id-targeted override in the
-profile's own `cordis.patch.yml`** — the toggle rows on the settings card are the other supported
-writer (each toggle POSTs straight into the plugin Config). A `plugins.bundle.config` entry in the
-profile `package.json` is **not** read by the host; a `root` or `verifyCommand` placed there
-silently does nothing:
+**How config reaches the plugin (verified live on 0.2.3-alpha.4).** Set the plugin's host
+configuration with an id-targeted override in the profile's own `cordis.patch.yml`.
+The settings switches store display preferences in the ledger. To disable the host's
+`tools/pre-execute` listener, set `gate: false` on the plugin row and restart DSH.
+The host ignores `plugins.bundle.config` entries in the profile's `package.json`.
 
 ```yaml
 # <DSH_HOME>/profiles/web/cordis.patch.yml
@@ -260,15 +263,14 @@ before this gate, commands were classified and then ignored.
 
 **Fail-quiet rendering.** The card renders `null` unless the snapshot is healthy (`snapshot.healthy === true`);
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
-`data-plugin="@depie99/atl-trust-dsh"`) but it has zero children. That is the designed behaviour, not
+`data-plugin="@depie99/dsh-atl-trust"`) but it has zero children. That is the designed behaviour, not
 a missing registration: the conformance test seeds a healthy workspace before it asserts the card.
-The five keys and the DOM contract were confirmed live at 0.2.3-alpha.3 (see §8).
+The runner checks the three keys and the DOM contract (see §8).
 
 DOM contract asserted by the conformance test (no CSS/text scraping needed):
-`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and five
+`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and three
 `[data-atl="settings-toggle"]` rows, each with `[data-atl="toggle-label"]` and a
-`[data-atl="settings-toggle-control"][role="switch"]`; the fourth row's label contains
-"Evidence pins and PR gate (stretch)" and carries `[data-atl="toggle-stretch"]` = `stretch`.
+`[data-atl="settings-toggle-control"][role="switch"]`.
 
 ---
 
@@ -280,27 +282,29 @@ it as unsupported until a CI job proves install, recheck and the TUI layer there
 
 ## 8. Verification
 
-One command, no skips, fails loudly with the exact command + exit status:
+Use the stock web profile prepared above and install Playwright Chromium
+(`cd Agent-Trust-Ladder && npx playwright install chromium`). To use an existing compatible
+binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its absolute path. From the workspace root:
 
 ```sh
 node Agent-Trust-Ladder/verification/dsh_trust_install_test.mjs
 ```
 
-It proves, against the real built package and the real alpha.3 host, on a copy of the prepared
+It proves, against the real built package and the release-pinned alpha.4 host, on a copy of the prepared
 `DSH_HOME` under `.local/scratch/install-test/`, with a free ephemeral port:
 
 1. `node dsh/packaging/build-atl-trust-package.mjs --out ... --force --tarball` succeeds, the build
    is **not** a `--probe-host` fixture, the manifest main/client entries resolve inside the package,
    and the package carries the `atl-trust` bundle row.
 2. `npm install` puts the tarball into `profiles/web`, and `dsh.profile.bundles` lists it.
-3. `--version` is `0.2.3-alpha.3` (from `.local/dsh-alpha3`) and `--profile web --dump-config`
+3. `--version` is `0.2.3-alpha.4` (from `.local/dsh-0.2.3-alpha.4`) and `--profile web --dump-config`
    lists the package and the `atl-trust` row.
 4. A healthy ATL workspace is seeded with `dsh/conformance/seed.mjs` (`fresh-5of5`).
-5. `web --no-open --port <ephemeral>` prints the token URL on the requested port.
+5. The web host boots on the requested ephemeral port with the seeded root in a temporary patch.
 6. `GET /api/atl/trust/snapshot` without the cookie is refused; with the cookie it answers
    `200 application/json` + `cache-control: no-store`, `version: 1`, `healthy: true`.
-7. Playwright opens the host, dismisses the preview notice, opens Plugins, the bundle page, and
-   asserts the ATL card with the five toggles including the stretch-labelled pins row.
+7. Playwright dismisses the preview and optional sign-in prompts without credentials, opens the
+   installed bundle in Plugins, and checks the ATL card and all three toggles.
 8. `npm uninstall` + removing the bundle: `--dump-config` no longer lists it, the host reboots
    clean, and the ATL route is gone (404). The main test host `.local/dsh-home` is asserted
    byte-identical afterwards.
@@ -309,27 +313,14 @@ Two further behaviours keep the run deterministic:
 
 - The copied profile is **normalized first**. `.local/dsh-home` is a shared test host, and a
   live-smoke run may already have installed the bundle into it; the copy is stripped of any
-  `@depie99/atl-trust-dsh` package, lock entry and `dsh.profile.bundles` row before the clean install is
+  `@depie99/dsh-atl-trust` package, lock entry and `dsh.profile.bundles` row before the clean install is
   measured, so the install is genuinely from a profile that does not carry ATL.
-- The DOM step dismisses the host's first-run **Preview Notice** dialog, which otherwise intercepts
-  pointer events on the sidebar.
+- The DOM step dismisses the host's first-run **Preview Notice** and **Get started** overlays,
+  which otherwise intercept pointer events on the sidebar.
 
-Verified run (2026-12-05, host `0.2.3-alpha.3`, Node 24.16.0):
-
-```text
-PASS preconditions: builder, alpha.3 CLI, prepared DSH_HOME, Node v24.16.0
-PASS build: real @depie99/atl-trust-dsh@0.9.6 from dsh/packaging (probe=false)
-PASS npm install into profiles/web + dsh.profile.bundles += @depie99/atl-trust-dsh
-PASS seed: healthy ATL ledger via dsh/conformance/seed.mjs (real ledger/engine APIs)
-PASS host reports 0.2.3-alpha.3 and --dump-config lists the installed bundle
-PASS boot: alpha.3 web on ephemeral port 32949 with the temp DSH_HOME
-PASS GET /api/atl/trust/snapshot: token fence refused the anonymous call, answered JSON behind it
-     (no-cookie 401, cookie 200, healthy=true, rung L3)
-PASS plugins.bundle.config renders the ATL card with 5 toggles incl the stretch pins row
-PASS npm uninstall + bundle removal: host reboots clean and the ATL route is gone (404)
-PASS main test host (.local/dsh-home) profile package.json unchanged
-PASS dsh trust clean-install conformance - 10 checks in 22s
-```
+For live alpha.4 release evidence, see [0.10.0](../release-evidence/0.10.0.md).
+The alpha.3 conformance log from the previous bundle is historical and does not
+verify this tarball.
 
 On failure the script writes `.local/scratch/install-test/failure.log` (+ a Playwright screenshot /
 page text when the DOM step fails) and exits non-zero.
@@ -339,10 +330,10 @@ page text when the DOM step fails) and exits non-zero.
 ## 9. Uninstall
 
 ```sh
-npm_config_cache=$PWD/.local/npm-cache npm uninstall --prefix "$PROFILE" @depie99/atl-trust-dsh
-# remove "@depie99/atl-trust-dsh" from $PROFILE/package.json dsh.profile.bundles
-DSH_HOME=$HOME_DIR node .local/dsh-alpha3/node_modules/@deepseek-ai/dsh/lib/bin.js \
-  --profile web --dump-config | grep -c '@depie99/atl-trust-dsh'   # must be 0
+npm_config_cache=$PWD/.local/npm-cache npm uninstall --prefix "$PROFILE" @depie99/dsh-atl-trust
+# remove "@depie99/dsh-atl-trust" from $PROFILE/package.json dsh.profile.bundles
+DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js \
+  --profile web --dump-config | grep -c '@depie99/dsh-atl-trust'   # must be 0
 ```
 
 Removing the bundle unhooks both halves: the host plugin's routes and participant, and the client
@@ -352,34 +343,11 @@ half's slots. The host boots clean with no ATL surface (fail quiet is the design
 
 ## 10. Marketplace metadata (`atl-marketplace/dsh-index.json`)
 
-The DSH index is format 1. The marketplace generator
-(`atl-marketplace/scripts/generate-indexes.mjs`) rebuilds it from the vendored package
-directories plus git history, and `node scripts/generate-indexes.mjs --check` plus
-`scripts/generate-indexes.test.mjs` pass on the committed state.
-
-| Index entry | Package / version | Source | Why |
-|---|---|---|---|
-| `@depie99/atl-plugin` | 0.6.22-0.6.24 | marketplace repo, `deepseek/` | the existing legacy DSH plugin release; left untouched |
-| `@depie99/atl-trust-dsh` | 0.9.6 | marketplace repo, `deepseek-trust/` | the native trust-surfaces bundle proved in §8 |
-
-`deepseek-trust/` is the exact output of `dsh/packaging/build-atl-trust-package.mjs` for
-0.9.6: `client.js`, `plugins/`, `dsh/`, `cordis.patch.yml`, `package.json`
-(`engines.dsh >=0.2.3-alpha.3`) and `atl-build.json`. Vendoring is required because a
-marketplace entry sources a package from a subdirectory of the marketplace repository: a git
-source pointing at `Agent-Trust-Ladder` would resolve to the CLI package
-(`@depie99/atl`), not the trust bundle. Regenerate with:
-
-```sh
-node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
-  --out .local/atl-trust-marketplace --force
-rm -rf atl-marketplace/deepseek-trust
-cp -R .local/atl-trust-marketplace atl-marketplace/deepseek-trust
-node atl-marketplace/scripts/generate-indexes.mjs
-```
-
-`@depie99/atl` 0.2.0 is intentionally not indexed: its `dsh.bundle.patch` needs the
-alpha.3 host, and the marketplace publishes one vendored package per release. The native
-bundle is the installable DSH artifact, so it is the only new entry.
+Local tarball installation is separate from distribution. A successful local run
+does not verify a registry release or a Discover listing. Marketplace distribution
+is tracked in [atl-marketplace #6](https://github.com/depie99/atl-marketplace/issues/6);
+verify the generated index and its referenced artifact independently before documenting
+a Discover install. The root `@depie99/atl` package is not the Trust plugin.
 
 ---
 

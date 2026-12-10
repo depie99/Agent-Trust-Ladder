@@ -21,7 +21,6 @@ const base = {
   trustTab: { itemId: 'T-1', ladder: { level: 3 }, whyNot: [], receipts: [] },
   config: { anyStretchEnabled: false, surfaces: [
     { id: 'verdict', enabled: true }, { id: 'gate', enabled: true }, { id: 'panel', enabled: true },
-    { id: 'pins', enabled: false }, { id: 'tuiField', enabled: true },
   ] },
 };
 if (scenario === 'stale') {
@@ -88,7 +87,8 @@ const setValue = (element, value, prototype) => {
       } else {
         check('card renders', !!card);
         check('card title', !!card && card.textContent.includes('Agent Trust Ladder'));
-        check('five toggles', document.querySelectorAll('[data-atl="settings-toggle"]').length === 5);
+        check('three settings switches', document.querySelectorAll('[data-atl="settings-toggle-control"]').length === 3);
+        check('unsupported settings absent', !document.querySelector('[data-key="pins"], [data-key="tuiField"]'));
         if (scenario === 'verified') {
           const toggle = document.querySelector('[data-atl="settings-toggle-control"]');
           if (toggle) { toggle.click(); await wait(250); }
