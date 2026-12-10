@@ -589,7 +589,7 @@ const ROW_CHECKS = {
       toggles = await page.locator(s.settingsToggle).count()
     }
     if (!card && !toggles) return { ok: false, detail: 'no ATL plugin card/settings sheet in plugins.bundle.config after navigating Plugins -> ATL', state: 'plugins' }
-    return { ok: card > 0 && toggles === 4 && await page.locator('[data-atl="settings-toggle"][data-key="pins"]').count() === 0, detail: 'plugin card with ' + toggles + ' toggles', state: 'plugins' }
+    return { ok: card > 0 && toggles === 3 && await page.locator('[data-atl="settings-toggle"][data-key="pins"]').count() === 0, detail: 'plugin card with ' + toggles + ' toggles', state: 'plugins' }
   },
   R26: async ({ page }) => (await page.locator('[data-atl="merge-lock"], [class*="merge-lock"]').count()) === 0 ? { ok: true, detail: 'no merge lock / PR trust gate UI', state: 'idle' } : { ok: false, detail: 'merge lock UI rendered', state: 'idle' },
   R27: async ({ page }) => (await page.locator('[data-atl="diff-pin"], [class*="diff-pin"]').count()) === 0 ? { ok: true, detail: 'no diff evidence pin UI', state: 'idle' } : { ok: false, detail: 'diff evidence pin UI rendered', state: 'idle' },

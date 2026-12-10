@@ -63,7 +63,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   gate: true,
   verdict: true,
   panel: true,
-  tuiField: true,
   ladderFile: "references/ladder.md",
   staleDays: 7,
   root: "",
@@ -82,7 +81,6 @@ export function normalizeConfig(raw) {
     gate: booleanOr(input.gate, DEFAULT_CONFIG.gate),
     verdict: booleanOr(input.verdict, DEFAULT_CONFIG.verdict),
     panel: booleanOr(input.panel, DEFAULT_CONFIG.panel),
-    tuiField: booleanOr(input.tuiField, DEFAULT_CONFIG.tuiField),
     ladderFile: typeof input.ladderFile === "string" && input.ladderFile.length > 0 ? input.ladderFile : DEFAULT_CONFIG.ladderFile,
     staleDays: staleDays,
     root: typeof input.root === "string" ? input.root : DEFAULT_CONFIG.root,
@@ -118,7 +116,7 @@ function validateConfig(raw) {
     return { issues: [{ message: "config must be an object", path: [] }] };
   }
   const issues = [];
-  ["gate", "verdict", "panel", "tuiField"].forEach((key) => {
+  ["gate", "verdict", "panel"].forEach((key) => {
     if (input[key] !== undefined && typeof input[key] !== "boolean") {
       issues.push({ message: key + " must be a boolean", path: [key] });
     }

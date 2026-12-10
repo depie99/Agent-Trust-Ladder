@@ -171,7 +171,7 @@ test("plugin module shape is a Cordis host plugin with a Standard Schema Config"
   assert.equal(defaults.verdict, true);
   assert.equal(defaults.panel, true);
   assert.equal(Config({ pins: true }).pins, undefined);
-  assert.equal(defaults.tuiField, true);
+  assert.equal(Config({ tuiField: true }).tuiField, undefined);
   assert.equal(defaults.ladderFile, "references/ladder.md");
   assert.deepEqual(Object.keys(DEFAULT_CONFIG).sort(), Object.keys(defaults).sort());
   assert.equal(Config({ gate: false }).gate, false);
@@ -309,7 +309,7 @@ test("GET /api/atl/trust/snapshot returns the projection with no-store JSON", as
     assert.equal(body.healthy, true);
     assert.equal(body.sessionId, "s1");
     assert.equal(body.verdict.itemId, "T-002");
-    assert.equal(body.config.surfaces.length, 4);
+    assert.equal(body.config.surfaces.length, 3);
     assert.equal(body.config.surfaces.find(function (surface) { return surface.id === "pins"; }), undefined);
   } finally {
     cleanup(root);
@@ -357,6 +357,8 @@ test("POST /api/atl/trust/action: recheck, select-item, toggle, approve/reject, 
 
     const toggle = await route.fetch(postRequest("http://127.0.0.1:3080/api/atl/trust/action", { action: "toggle", id: "pins", enabled: true, sessionId: "s1" }));
     assert.equal(toggle.status, 400);
+    const tui = await route.fetch(postRequest("http://127.0.0.1:3080/api/atl/trust/action", { action: "toggle", id: "tuiField", enabled: true, sessionId: "s1" }));
+    assert.equal(tui.status, 400);
     const panel = await route.fetch(postRequest("http://127.0.0.1:3080/api/atl/trust/action", { action: "toggle", id: "panel", enabled: false, sessionId: "s1" }));
     assert.equal(panel.status, 200);
     assert.equal((await panel.json()).config.surfaces.find((surface) => surface.id === "panel").enabled, false);

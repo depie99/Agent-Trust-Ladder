@@ -1373,16 +1373,15 @@ function TrustTabBody(props) {
 /** Settings exposed by the trust bundle. */
 const CONFIG_TOGGLES = [
   { key: 'verdict', label: 'Verdict in chat', desc: 'Verdict card after each finished turn', slot: 'conversation.chat.turnTail' },
-  { key: 'gate', label: 'ATL gate', desc: 'Asks before calls above the earned rung; rechecks stale evidence first', slot: 'tools/pre-execute \u00B7 conversation.input.left' },
-  { key: 'panel', label: 'Session panel section', desc: 'Trust section, indicator mark and row details', slot: 'conversation.session.panel.*' },
-  { key: 'tuiField', label: 'TUI footer field', desc: 'ATL field in the dsh-TUI footer', slot: 'tuiStatus.setField' },
+  { key: 'gate', label: 'Gate indicators', desc: 'Show the gate status and approval detail where the host supports them', slot: 'conversation.approval.detail \u00B7 conversation.input.left' },
+  { key: 'panel', label: 'Session panel section', desc: 'Trust section and row details', slot: 'conversation.session.panel.*' },
 ];
 
 /**
  * Read one resolved config toggle from the snapshot only (the server resolves
  * defaults -> plugin Config -> ledger toggle events).
  * @param {object} snapshot - frozen projection.
- * @param {string} id - surface id (verdict/gate/panel/tuiField).
+ * @param {string} id - surface id (verdict/gate/panel).
  * @returns {boolean|null} resolved value, or null when the snapshot has none.
  */
 function snapshotToggle(snapshot, id) {

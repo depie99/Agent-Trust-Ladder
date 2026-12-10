@@ -12,7 +12,7 @@
 //   3. the host reports the release-pinned version and the plugin is in --dump-config,
 //   4. the host boots and GET /api/atl/trust/snapshot answers with a JSON
 //      snapshot only behind the token fence (no cookie => refused),
-//   5. plugins.bundle.config renders the ATL card with four settings switches,
+//   5. plugins.bundle.config renders the ATL card with three settings switches,
 //   6. npm uninstall + bundle removal leaves the host booting clean.
 //
 // No skips. Every step that shells out prints the exact command and exit status
@@ -47,9 +47,8 @@ const PACKAGE_NAME = "@depie99/dsh-atl-trust";
 const HOST_ROW_ID = "atl-trust";
 const TOGGLE_LABELS = [
   "Verdict in chat",
-  "ATL gate",
+  "Gate indicators",
   "Session panel section",
-  "TUI footer field",
 ];
 const LOG = [];
 
@@ -395,7 +394,7 @@ async function assertConfigCard(host, stepLabel) {
         assert.ok(box && box.x >= 0 && box.x + box.width <= width, "switch clipped at width " + width);
       }
       assert.deepEqual(labels, TOGGLE_LABELS);
-      assert.equal(await page.locator('[data-atl="settings-toggle"][data-key="pins"]').count(), 0);
+      assert.equal(await page.locator('[data-atl="settings-toggle"][data-key="pins"], [data-atl="settings-toggle"][data-key="tuiField"]').count(), 0);
       assert.ok(await page.locator('[data-atl="settings-sheet"]').isVisible(), "settings sheet did not render");
     }
     const labels = await page.locator('[data-atl="toggle-label"]').allInnerTexts();
@@ -526,9 +525,9 @@ async function main() {
     log("  snapshot: healthy=" + fence.snapshot.healthy + " rung=" + JSON.stringify(fence.snapshot.rung));
     pass("GET /api/atl/trust/snapshot: token fence refused the anonymous call, answered JSON behind it");
 
-    // ---- 6. plugins.bundle.config card with four toggles ---------------
+    // ---- 6. plugins.bundle.config card with three toggles ---------------
     await assertConfigCard(host, "config-card");
-    pass("plugins.bundle.config renders the ATL card with four settings switches and no pins control");
+    pass("plugins.bundle.config renders the ATL card with three settings switches and no unsupported controls");
 
     // ---- 7. uninstall leaves the host booting clean ------------------------
     await host.stop();

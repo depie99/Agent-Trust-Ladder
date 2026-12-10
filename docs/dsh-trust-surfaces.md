@@ -2,7 +2,7 @@
 
 Documented by P5 (builder-market) for atl-marketplace issues **#12** (host tasks/approvals),
 **#13** (plugin-mode settings on `plugins.bundle.config`) and **#14** (registrations that target
-host contracts): what a clean install needs, the exact commands, the profile layout, the four
+host contracts): what a clean install needs, the exact commands, the profile layout, the three
 config toggles, the conformance command and the pin notes behind it.
 
 This guide installs a local tarball. It does not assume the package is published on npm
@@ -202,21 +202,20 @@ Composition order: the profile's ordered bundles (each bundle's `dsh.bundle.patc
 
 ---
 
-## 7. The four toggles on `plugins.bundle.config`
+## 7. The three toggles on `plugins.bundle.config`
 
 The client half registers the keyed `plugins.bundle.config` slot with
 `key = "@depie99/dsh-atl-trust"` and renders the ATL card only for `view === "page"`. The card
-carries four rows:
+carries three rows:
 
 | # | key | Label (rendered) | Description | Slot | Default |
 |---|---|---|---|---|---|
 | 1 | `verdict` | Verdict in chat | Verdict card after each finished turn | `conversation.chat.turnTail` | on |
-| 2 | `gate` | ATL gate | Asks before calls above the earned rung; rechecks stale evidence first; renders the proposed change inside the host approval card | `tools/pre-execute · conversation.input.left · conversation.approval.detail` | on |
-| 3 | `panel` | Session panel section | Trust section, indicator mark and row details | `conversation.session.panel.*` | on |
-| 4 | `tuiField` | TUI footer field | ATL field in the dsh-TUI footer | `tuiStatus.setField` | on |
+| 2 | `gate` | Gate indicators | Shows the gate indicators and approval detail on host surfaces that support them | `conversation.input.left · conversation.approval.detail` | on |
+| 3 | `panel` | Session panel section | Trust section and row details | `conversation.session.panel.*` | on |
 
 The settings switches post a toggle action to the host. The host appends the change to the
-ledger and projects the resolved value back to the card. Saved pins events are ignored.
+ledger and projects the resolved value back to the card. Saved pins and TUI footer toggle events are ignored.
 
 ### Other Config keys
 
@@ -228,12 +227,11 @@ ledger and projects the resolved value back to the card. Saved pins events are i
 | `ladderFile` | Ladder prose referenced by receipts | `references/ladder.md` |
 | `verifyCommand` | Command a recheck runs in `root`; its exit status is the verdict | `""` |
 
-**How config reaches the plugin (verified live on 0.2.3-alpha.4).** The host reads these keys from
-the plugin's row config only, and a row's config is set with an **id-targeted override in the
-profile's own `cordis.patch.yml`** — the toggle rows on the settings card are the other supported
-writer (each toggle POSTs straight into the plugin Config). A `plugins.bundle.config` entry in the
-profile `package.json` is **not** read by the host; a `root` or `verifyCommand` placed there
-silently does nothing:
+**How config reaches the plugin (verified live on 0.2.3-alpha.4).** Set the plugin's host
+configuration with an id-targeted override in the profile's own `cordis.patch.yml`.
+The settings switches store display preferences in the ledger. To disable the host's
+`tools/pre-execute` listener, set `gate: false` on the plugin row and restart DSH.
+The host ignores `plugins.bundle.config` entries in the profile's `package.json`.
 
 ```yaml
 # <DSH_HOME>/profiles/web/cordis.patch.yml
@@ -267,10 +265,10 @@ before this gate, commands were classified and then ignored.
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
 `data-plugin="@depie99/dsh-atl-trust"`) but it has zero children. That is the designed behaviour, not
 a missing registration: the conformance test seeds a healthy workspace before it asserts the card.
-The runner checks the four keys and the DOM contract (see §8).
+The runner checks the three keys and the DOM contract (see §8).
 
 DOM contract asserted by the conformance test (no CSS/text scraping needed):
-`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and four
+`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and three
 `[data-atl="settings-toggle"]` rows, each with `[data-atl="toggle-label"]` and a
 `[data-atl="settings-toggle-control"][role="switch"]`.
 
@@ -306,7 +304,7 @@ It proves, against the real built package and the release-pinned alpha.4 host, o
 6. `GET /api/atl/trust/snapshot` without the cookie is refused; with the cookie it answers
    `200 application/json` + `cache-control: no-store`, `version: 1`, `healthy: true`.
 7. Playwright dismisses the preview and optional sign-in prompts without credentials, opens the
-   installed bundle in Plugins, and checks the ATL card and all four toggles.
+   installed bundle in Plugins, and checks the ATL card and all three toggles.
 8. `npm uninstall` + removing the bundle: `--dump-config` no longer lists it, the host reboots
    clean, and the ATL route is gone (404). The main test host `.local/dsh-home` is asserted
    byte-identical afterwards.

@@ -39,7 +39,7 @@ loads it with the same authority as any other bundle. It adds no permissions of 
 </tr>
 <tr>
 <td>Config</td>
-<td>Four surface toggles plus workspace and verification settings</td>
+<td>Three surface toggles plus workspace and verification settings</td>
 <td>plugin <code>Config</code></td>
 </tr>
 <tr>
@@ -70,10 +70,11 @@ loads it with the same authority as any other bundle. It adds no permissions of 
 <li><strong>Web request -&gt; host fence -&gt; plugin.</strong> The routes register through
 <code>ctx.connection.fetch</code>, so DSH's token/session fence runs before the handler. The snapshot
 answers <code>401</code> without the host cookie and <code>200</code> behind it (clean-install conformance).</li>
-<li><strong>Tool call -&gt; host pipeline -&gt; ATL gate.</strong> The gate only returns a typed decision
-(<code>ask</code>/<code>allow</code>) or falls through to <code>next()</code>; the host sandbox and permission policy still
-apply. The gate is advisory over the host, not a replacement for it.</li>
-<li><strong>Workspace filesystem -&gt; ledger.</strong> The bundle treats the session cwd as the project root.
+<li><strong>Tool call -&gt; host pipeline -&gt; ATL gate.</strong> ATL can request approval through the host.
+A passing ATL recheck delegates to downstream host policy. The alpha.4 pipeline test checks
+how this composes with the bundled Auto review plugin in both registration orders.</li>
+<li><strong>Workspace filesystem -&gt; ledger.</strong> The bundle uses the root configured on the plugin row
+or resolves it through the DSH workspace registry.
 Path components under <code>.trust</code> are checked with <code>lstat</code>; a symlinked or non-directory
 component is refused before any write (regression test in <code>dsh/test/ledger_test.mjs</code>).</li>
 <li><strong>Ledger -&gt; git.</strong> Git is invoked with argument arrays (never a shell) for repository

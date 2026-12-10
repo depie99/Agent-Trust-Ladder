@@ -131,7 +131,7 @@ test("missing ledger is healthy:false with the empty-safe frozen projection", as
     assert.equal(snapshot.recheck, null);
     assert.equal(snapshot.receipt, null);
     assert.deepEqual(snapshot.trustTab, null);
-    assert.equal(snapshot.config.surfaces.length, 4);
+    assert.equal(snapshot.config.surfaces.length, 3);
     assert.equal(snapshot.config.anyStretchEnabled, false);
   } finally {
     cleanup(root);
@@ -199,9 +199,9 @@ test("a healthy ledger projects rung, verdict, five questions, trust tab, receip
     // (no verifier has run), and the why-not list says exactly that.
     assert.deepEqual(snapshot.trustTab.whyNot, [{ status: "held", text: "Held: self-attested cap at L2" }]);
 
-    assert.equal(snapshot.config.surfaces.length, 4);
+    assert.equal(snapshot.config.surfaces.length, 3);
     assert.deepEqual(snapshot.config.surfaces.map(function (surface) { return surface.id; }),
-      ["verdict", "gate", "panel", "tuiField"]);
+      ["verdict", "gate", "panel"]);
     assert.equal(snapshot.config.anyStretchEnabled, false);
     assert.equal(snapshot.sessionMarker.pendingGate, false);
     assert.equal(snapshot.sessionMarker.idle, true);

@@ -74,7 +74,7 @@ export const ATL_SELECTORS = Object.freeze({
   'trust-tab': '[data-atl="trust-tab"]',
   /** R25: the card block on the bundle configuration page. */
   'plugin-card': '[data-atl="plugin-card"]',
-  /** R25: the live settings sheet with four toggles. */
+  /** R25: the live settings sheet with three toggles. */
   'settings-sheet': '[data-atl="settings-sheet"]',
   /** R25: one settings toggle row; the control carries data-atl="settings-toggle-control". */
   'settings-toggle': '[data-atl="settings-toggle"]',

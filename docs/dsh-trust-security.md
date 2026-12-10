@@ -13,7 +13,7 @@ loads it with the same authority as any other bundle. It adds no permissions of 
 | HTTP routes | `GET /api/atl/trust/snapshot`, `POST /api/atl/trust/action`, `GET /api/atl/trust/receipt` | `registerRoutes` |
 | Commands | `/trust`, `/verify`, `/gates` | `registerCommands` |
 | Job | One `ctx.jobs` recheck worker; progress text only | `registerRoutes` action handler |
-| Config | Four surface toggles plus workspace and verification settings | plugin `Config` |
+| Config | Three surface toggles plus workspace and verification settings | plugin `Config` |
 | Client | Seven injected host packages; renders from the snapshot only | `client.js` |
 | Files | Reads workspace evidence; writes only `<root>/.trust/manager/` | `dsh/lib/ledger.mjs` |
 | Subprocess | Git plumbing: `rev-parse`, `add`, `write-tree`, `show` with a temporary index | `dsh/lib/ledger.mjs` |
@@ -26,10 +26,11 @@ The bundle makes no direct network requests and stores no credentials. A configu
 1. **Web request -> host fence -> plugin.** The routes register through
    `ctx.connection.fetch`, so DSH's token/session fence runs before the handler. The snapshot
    answers `401` without the host cookie and `200` behind it (clean-install conformance).
-2. **Tool call -> host pipeline -> ATL gate.** The gate only returns a typed decision
-   (`ask`/`allow`) or falls through to `next()`; the host sandbox and permission policy still
-   apply. The gate is advisory over the host, not a replacement for it.
-3. **Workspace filesystem -> ledger.** The bundle treats the session cwd as the project root.
+2. **Tool call -> host pipeline -> ATL gate.** ATL can request approval through the host.
+   A passing ATL recheck delegates to downstream host policy. The alpha.4 pipeline test checks
+   how this composes with the bundled Auto review plugin in both registration orders.
+3. **Workspace filesystem -> ledger.** The bundle uses the root configured on the plugin row
+   or resolves it through the DSH workspace registry.
    Path components under `.trust` are checked with `lstat`; a symlinked or non-directory
    component is refused before any write (regression test in `dsh/test/ledger_test.mjs`).
 4. **Ledger -> git.** Git is invoked with argument arrays (never a shell) for repository

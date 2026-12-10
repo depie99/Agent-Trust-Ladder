@@ -29,16 +29,14 @@ export const TOAST_MS = 3200;                        // host toast auto-dismiss
 // Settings projected by the host and exposed in the bundle card.
 export const CONFIG_TOGGLES = Object.freeze([
   { id: "verdict", label: "Verdict in chat", description: "Verdict card after each finished turn", slot: "conversation.chat.turnTail", stretch: false },
-  { id: "gate", label: "ATL gate", description: "Asks before calls above the earned rung; rechecks stale evidence first", slot: "tools/pre-execute \u00b7 conversation.input.left", stretch: false },
-  { id: "panel", label: "Session panel section", description: "Trust section, indicator mark and row details", slot: "conversation.session.panel.*", stretch: false },
-  { id: "tuiField", label: "TUI footer field", description: "ATL field in the dsh-TUI footer", slot: "tuiStatus.setField", stretch: false },
+  { id: "gate", label: "Gate indicators", description: "Show the gate status and approval detail where the host supports them", slot: "conversation.approval.detail \u00b7 conversation.input.left", stretch: false },
+  { id: "panel", label: "Session panel section", description: "Trust section and row details", slot: "conversation.session.panel.*", stretch: false },
 ]);
 
 export const DEFAULT_TOGGLES = Object.freeze({
   verdict: true,
   gate: true,
   panel: true,
-  tuiField: true,
 });
 
 function booleanOr(value, fallback) {

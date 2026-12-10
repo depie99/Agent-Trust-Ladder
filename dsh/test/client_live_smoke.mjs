@@ -437,7 +437,7 @@ async function run() {
     record('R23', command.present && commandAttr === 'trust' && /commandview/.test(command.text || ''), { ...command, commandAttr });
     record('R24', tab.present && tab.ladderRows > 0, tab);
 
-    // R25: the plugin's config page renders the card, sheet and four toggles.
+    // R25: the plugin's config page renders the card, sheet and three toggles.
     // The Trust tab may be an overlay with a scrim on this viewport; close it so
     // the Plugins nav is clickable, then proceed.
     await page.keyboard.press('Escape').catch(() => {});
@@ -461,7 +461,7 @@ async function run() {
         pinsRow: (document.querySelector('[data-atl="settings-toggle"][data-key="pins"]') || {}).innerText || null,
       };
     });
-    record('R25', pluginConfig.card && pluginConfig.sheet && pluginConfig.toggles === 4 && pluginConfig.pinsRow === null, pluginConfig);
+    record('R25', pluginConfig.card && pluginConfig.sheet && pluginConfig.toggles === 3 && pluginConfig.pinsRow === null, pluginConfig);
 
     // Server-side persistence of a toggle flip (the client keeps no local state).
     let togglePersisted = null;
