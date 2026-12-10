@@ -8,6 +8,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -690,6 +691,13 @@ test("atl_trust_record rejects invented and escaping artifact paths", async func
     );
     assert.match(escaping.error, /escapes the workspace root/, "a path outside the root must be rejected");
 
+    await assert.rejects(record.execute({ item: "T-911", answers: [
+      { question: "what-changed", answer: "Changed something.", artifact: "real-proof.md" },
+      { question: "why", answer: "Why.", artifact: "invented.md" },
+    ] }, {}), /invented\.md/);
+    const ledger = openLedger({ root });
+    assert.equal(ledger.read().state.items["T-911"], undefined, "a rejected evidence submission saves no preceding answers");
+
     const saved = await record.execute({ item: "T-910", answers: [
       { question: "what-changed", answer: "Changed something.", artifact: "real-proof.md" },
     ] }, {});
@@ -697,7 +705,7 @@ test("atl_trust_record rejects invented and escaping artifact paths", async func
     const entry = openLedger({ root: root, now: function () { return Date.now(); }, ttlMs: 7 * DAY })
       .read().state.items["T-910"].evidence[0];
     assert.deepEqual(entry.artifact, ["real-proof.md"]);
-    assert.match(entry.artifactHash, /^[0-9a-f]{64}$/, "the hash of the real file is stamped into the evidence entry");
+    assert.equal(entry.artifactHash, createHash("sha256").update("real proof bytes\n").digest("hex"));
   } finally {
     cleanup(root);
   }

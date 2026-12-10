@@ -223,16 +223,18 @@ function normalizeAnswers(answers) {
 
 async function recordAnswers(rootPath, config, itemId, answers) {
   const ledger = openSessionLedger({ root: rootPath, config: config });
-  const rows = normalizeAnswers(answers);
+  const rows = normalizeAnswers(answers).map((row) => ({
+    ...row,
+    artifactHash: row.artifact ? hashArtifactUnderRoot(rootPath, row.artifact) : undefined,
+  }));
   const recorded = [];
   for (const row of rows) {
-    const artifactHash = row.artifact ? hashArtifactUnderRoot(rootPath, row.artifact) : null;
     await ledger.recordEvidence({
       item: itemId,
       question: row.question,
       answer: row.answer,
       artifact: row.artifact,
-      artifactHash,
+      artifactHash: row.artifactHash,
     });
     recorded.push(row.question);
   }
