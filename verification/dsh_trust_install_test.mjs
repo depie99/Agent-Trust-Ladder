@@ -12,8 +12,7 @@
 //   3. the host reports the release-pinned version and the plugin is in --dump-config,
 //   4. the host boots and GET /api/atl/trust/snapshot answers with a JSON
 //      snapshot only behind the token fence (no cookie => refused),
-//   5. plugins.bundle.config renders the ATL card with the five toggles,
-//      including the stretch-labelled "Evidence pins and PR gate (stretch)" row,
+//   5. plugins.bundle.config renders the ATL card with four settings switches,
 //   6. npm uninstall + bundle removal leaves the host booting clean.
 //
 // No skips. Every step that shells out prints the exact command and exit status
@@ -46,12 +45,10 @@ const NPM_CACHE = path.join(WORKSPACE, ".local/npm-cache");
 const BUILD_SCRIPT = path.join(ATL, "dsh/packaging/build-atl-trust-package.mjs");
 const PACKAGE_NAME = "@depie99/dsh-atl-trust";
 const HOST_ROW_ID = "atl-trust";
-const STRETCH_LABEL = "Evidence pins and PR gate (stretch)";
 const TOGGLE_LABELS = [
   "Verdict in chat",
   "ATL gate",
   "Session panel section",
-  STRETCH_LABEL,
   "TUI footer field",
 ];
 const LOG = [];
@@ -382,31 +379,26 @@ async function assertConfigCard(host, stepLabel) {
     await page.waitForSelector('[data-atl="settings-toggle"]', { timeout: 90000 });
     const card = await page.locator('[data-atl="plugin-card"]').first().innerText().catch(() => "");
     assert.match(card, /Agent Trust Ladder/, "the ATL card title is missing");
-    const toggles = page.locator('[data-atl="settings-toggle"]');
-    const count = await toggles.count();
-    assert.equal(count, 5, "expected exactly 5 config toggles, found " + count);
-    const labels = [];
-    for (let index = 0; index < count; index += 1) {
-      const toggle = toggles.nth(index);
-      const label = (await toggle.locator('[data-atl="toggle-label"]').first().innerText()).trim();
-      // The stretch row nests its tag inside the label; strip it before comparing.
-      labels.push(label.replace(/\s+/g, " ").replace(/stretch$/, "").trim());
-      const control = toggle.locator('[data-atl="settings-toggle-control"]');
-      assert.equal(await control.count(), 1, "toggle " + index + " has no switch control");
-      assert.equal(await control.getAttribute("role"), "switch", "toggle " + index + " control is not a switch");
+    for (const width of [1280, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      const toggles = page.locator('[data-atl="settings-toggle"]');
+      const count = await toggles.count();
+      assert.equal(count, TOGGLE_LABELS.length, "unexpected settings switch count at width " + width);
+      const labels = [];
+      for (let index = 0; index < count; index += 1) {
+        const toggle = toggles.nth(index);
+        labels.push(await toggle.locator('[data-atl="toggle-label"]').innerText());
+        const control = toggle.getByRole("switch");
+        await control.scrollIntoViewIfNeeded();
+        await control.click({ trial: true });
+        const box = await control.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= width, "switch clipped at width " + width);
+      }
+      assert.deepEqual(labels, TOGGLE_LABELS);
+      assert.equal(await page.locator('[data-atl="settings-toggle"][data-key="pins"]').count(), 0);
+      assert.ok(await page.locator('[data-atl="settings-sheet"]').isVisible(), "settings sheet did not render");
     }
-    for (const expected of TOGGLE_LABELS) {
-      assert.ok(labels.includes(expected), "config toggle '" + expected + "' is missing; rendered: " + JSON.stringify(labels));
-    }
-    const stretchRow = toggles.nth(3);
-    assert.match(
-      (await stretchRow.innerText()).replace(/\s+/g, " "),
-      /Evidence pins and PR gate \(stretch\)/,
-      "the fourth toggle is not the stretch-labelled pins row",
-    );
-    const stretchTags = await stretchRow.locator('[data-atl="toggle-stretch"]').allInnerTexts();
-    assert.deepEqual(stretchTags.map((text) => text.trim()), ["stretch"], "the pins toggle does not carry the stretch tag");
-    assert.ok((await page.locator('[data-atl="settings-sheet"]').count()) > 0, "the plugins.bundle.config sheet did not render");
+    const labels = await page.locator('[data-atl="toggle-label"]').allInnerTexts();
     log("  [" + stepLabel + "] card: " + JSON.stringify(card.replace(/\s+/g, " ").slice(0, 120)));
     log("  [" + stepLabel + "] toggles: " + JSON.stringify(labels));
     return { labels, card };
@@ -464,6 +456,7 @@ async function main() {
     assert.equal(builtManifest.version, RELEASE.plugin, "package version differs from the release pin");
     assert.equal(builtManifest.engines.node, RELEASE.node, "package Node engine differs from the release pin");
     assert.equal(builtManifest.dsh.bundle.patch, "./cordis.patch.yml");
+    assert.ok(fs.existsSync(path.join(PKG_OUT, "README.md")), "the build is missing the setup guide");
     const mainEntry = typeof builtManifest.main === "string" ? builtManifest.main : builtManifest.exports && builtManifest.exports["."];
     assert.equal(typeof mainEntry, "string", "the package manifest declares no main entry");
     assert.ok(fs.existsSync(path.resolve(PKG_OUT, mainEntry)), "the package main entry does not exist: " + mainEntry);
@@ -497,6 +490,7 @@ async function main() {
     assert.ok(!bundlesBefore.includes(PACKAGE_NAME), "the copy already listed the ATL bundle");
     setBundleList(bundlesBefore.concat([PACKAGE_NAME]));
     assert.deepEqual(bundleList().slice(-1), [PACKAGE_NAME]);
+    assert.ok(fs.existsSync(path.join(PROFILE, "node_modules", PACKAGE_NAME, "README.md")), "the installed package is missing the setup guide");
     pass("npm install into profiles/web + dsh.profile.bundles += " + PACKAGE_NAME);
 
     // ---- 2b. seed a healthy ATL workspace ---------------------------------
@@ -532,9 +526,9 @@ async function main() {
     log("  snapshot: healthy=" + fence.snapshot.healthy + " rung=" + JSON.stringify(fence.snapshot.rung));
     pass("GET /api/atl/trust/snapshot: token fence refused the anonymous call, answered JSON behind it");
 
-    // ---- 6. plugins.bundle.config card with the five toggles ---------------
+    // ---- 6. plugins.bundle.config card with four toggles ---------------
     await assertConfigCard(host, "config-card");
-    pass("plugins.bundle.config renders the ATL card with 5 toggles incl the stretch pins row");
+    pass("plugins.bundle.config renders the ATL card with four settings switches and no pins control");
 
     // ---- 7. uninstall leaves the host booting clean ------------------------
     await host.stop();

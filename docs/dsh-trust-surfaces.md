@@ -2,7 +2,7 @@
 
 Documented by P5 (builder-market) for atl-marketplace issues **#12** (host tasks/approvals),
 **#13** (plugin-mode settings on `plugins.bundle.config`) and **#14** (registrations that target
-host contracts): what a clean install needs, the exact commands, the profile layout, the five
+host contracts): what a clean install needs, the exact commands, the profile layout, the four
 config toggles, the conformance command and the pin notes behind it.
 
 This guide installs a local tarball. It does not assume the package is published on npm
@@ -93,6 +93,7 @@ The command prints one JSON report (`out`, `tarball`, `probe`, `hostSource`, `cl
   dsh/web/              selectors.mjs, styles.mjs
   client.js             esbuild browser CJS in __ModuleLoader__ factory form (react external)
   cordis.patch.yml      - insert: [{ id: atl-trust, name: "@depie99/dsh-atl-trust" }]
+  README.md             setup, workspace configuration and browser authentication
   atl-build.json        build provenance (including probe:false)
 ```
 
@@ -155,8 +156,12 @@ Startup prints one line:
 dsh web: http://127.0.0.1:<port>/?token=<process-token>
 ```
 
-Opening that URL with the token sets the signed process cookie (the **token fence**). The ATL routes
-are host `ctx.connection.fetch` routes behind that same fence:
+Open the printed URL once. DSH exchanges the process token for a signed browser cookie
+and responds with a 303 redirect to the clean URL. A restart prints a new token. An
+existing browser cookie can survive the restart while it remains valid and the DSH home
+retains its signing credentials. New browser profiles use the current printed link.
+
+The ATL routes use the same host authentication fence:
 
 | Route | Method | Behaviour |
 |---|---|---|
@@ -197,23 +202,21 @@ Composition order: the profile's ordered bundles (each bundle's `dsh.bundle.patc
 
 ---
 
-## 7. The five toggles on `plugins.bundle.config`
+## 7. The four toggles on `plugins.bundle.config`
 
 The client half registers the keyed `plugins.bundle.config` slot with
 `key = "@depie99/dsh-atl-trust"` and renders the ATL card only for `view === "page"`. The card
-carries exactly five rows; the fourth is the stretch row and is tagged `stretch` in the UI:
+carries four rows:
 
 | # | key | Label (rendered) | Description | Slot | Default |
 |---|---|---|---|---|---|
 | 1 | `verdict` | Verdict in chat | Verdict card after each finished turn | `conversation.chat.turnTail` | on |
 | 2 | `gate` | ATL gate | Asks before calls above the earned rung; rechecks stale evidence first; renders the proposed change inside the host approval card | `tools/pre-execute · conversation.input.left · conversation.approval.detail` | on |
 | 3 | `panel` | Session panel section | Trust section, indicator mark and row details | `conversation.session.panel.*` | on |
-| 4 | `pins` | **Evidence pins and PR gate (stretch)** | Experimental forge slots; needs Change requests & worktrees | `forge.diff.line.annotation · card.actions` | off (stretch) |
-| 5 | `tuiField` | TUI footer field | ATL field in the dsh-TUI footer | `tuiStatus.setField` | on |
+| 4 | `tuiField` | TUI footer field | ATL field in the dsh-TUI footer | `tuiStatus.setField` | on |
 
-The five keys are the host plugin's own `Config` keys (`gate, verdict, panel, pins, tuiField`), so a
-toggle writes `{action: "toggle", id, enabled}` straight into the plugin Config; a write is refused
-only when the host schema rejects the value.
+The settings switches post a toggle action to the host. The host appends the change to the
+ledger and projects the resolved value back to the card. Saved pins events are ignored.
 
 ### Other Config keys
 
@@ -246,13 +249,12 @@ before this gate, commands were classified and then ignored.
 on an unseeded workspace the host still mounts the slot (the DOM shows the slot wrapper with
 `data-plugin="@depie99/dsh-atl-trust"`) but it has zero children. That is the designed behaviour, not
 a missing registration: the conformance test seeds a healthy workspace before it asserts the card.
-The runner checks the five keys and the DOM contract (see §8).
+The runner checks the four keys and the DOM contract (see §8).
 
 DOM contract asserted by the conformance test (no CSS/text scraping needed):
-`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and five
+`[data-atl="plugin-card"]` (title "Agent Trust Ladder"), `[data-atl="settings-sheet"]`, and four
 `[data-atl="settings-toggle"]` rows, each with `[data-atl="toggle-label"]` and a
-`[data-atl="settings-toggle-control"][role="switch"]`; the fourth row's label contains
-"Evidence pins and PR gate (stretch)" and carries `[data-atl="toggle-stretch"]` = `stretch`.
+`[data-atl="settings-toggle-control"][role="switch"]`.
 
 ---
 
@@ -286,7 +288,7 @@ It proves, against the real built package and the release-pinned alpha.4 host, o
 6. `GET /api/atl/trust/snapshot` without the cookie is refused; with the cookie it answers
    `200 application/json` + `cache-control: no-store`, `version: 1`, `healthy: true`.
 7. Playwright dismisses the preview and optional sign-in prompts without credentials, opens the
-   installed bundle in Plugins, and checks the ATL card and all five toggles.
+   installed bundle in Plugins, and checks the ATL card and all four toggles.
 8. `npm uninstall` + removing the bundle: `--dump-config` no longer lists it, the host reboots
    clean, and the ATL route is gone (404). The main test host `.local/dsh-home` is asserted
    byte-identical afterwards.

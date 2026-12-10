@@ -1,7 +1,7 @@
 # DSH trust bundle security model
 
 This page is the threat model and the short inventory for the native DSH bundle
-(`@depie99/atl-trust-dsh`). It states exactly what the bundle adds to a host, which trust
+(`@depie99/dsh-atl-trust`). It states exactly what the bundle adds to a host, which trust
 boundaries it crosses, and what protects each one. The bundle is a Cordis plugin package: DSH
 loads it with the same authority as any other bundle. It adds no permissions of its own.
 
@@ -13,14 +13,13 @@ loads it with the same authority as any other bundle. It adds no permissions of 
 | HTTP routes | `GET /api/atl/trust/snapshot`, `POST /api/atl/trust/action`, `GET /api/atl/trust/receipt` | `registerRoutes` |
 | Commands | `/trust`, `/verify`, `/gates` | `registerCommands` |
 | Job | One `ctx.jobs` recheck worker; progress text only | `registerRoutes` action handler |
-| Config | Five booleans (verdict, gate, panel, pins, tui field) plus `root` | plugin `Config` |
+| Config | Four surface toggles plus workspace and verification settings | plugin `Config` |
 | Client | Seven injected host packages; renders from the snapshot only | `client.js` |
 | Files | Reads workspace evidence; writes only `<root>/.trust/manager/` | `dsh/lib/ledger.mjs` |
 | Subprocess | Git plumbing: `rev-parse`, `add`, `write-tree`, `show` with a temporary index | `dsh/lib/ledger.mjs` |
 | Environment | `ATL_PREVIEW_ROOTS` (development-only fixture switch, unset in production) | `readPreviewRoots` |
 
-The bundle makes **no network requests**, stores **no credentials**, does not eval code, and
-does not spawn a shell.
+The bundle makes no direct network requests and stores no credentials. A configured `verifyCommand` runs through the platform shell with the host process permissions.
 
 ## Trust boundaries
 
@@ -46,7 +45,7 @@ does not spawn a shell.
 | Repudiation | Edit or delete evidence after a verdict | Monotonic `seq` JSONL trail; receipt tree hash | `ledger_test` sequence tests |
 | Information disclosure | Leak project data through the bundle | No network egress; routes behind the host fence; no secrets read or stored; `cache-control: no-store` | code inventory; conformance |
 | Denial of service | Large or repeated ledger writes | Bounded reads, lock TTL, atomic writes; gate fails open instead of blocking the host | `lock_test` stale-lock cases |
-| Elevation of privilege | Use the gate to bypass host approval | The gate cannot allow beyond host policy: it returns a decision the host still enforces; pins default off | host tests for gate decisions |
+| Elevation of privilege | Use the gate to bypass host approval | DSH tool policy uses an ordered waterfall. A listener that returns a decision can stop the chain | host tests for gate decisions |
 | Spoofing (UI) | Draw ATL UI outside the host slots | The client injects the seven named host packages and renders inside their slots; unknown snapshot -> render nothing | client package tests |
 
 ## DSH best practices applied
