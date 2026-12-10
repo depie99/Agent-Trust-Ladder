@@ -496,6 +496,12 @@ export class Ledger {
       question,
       answer: input.answer === undefined || input.answer === null ? EMPTY : String(input.answer),
       artifact: normalizeArtifacts(input.artifact),
+      // Optional provenance stamp: the sha256 of the artifact file, set by the
+      // record tool when the artifact exists under the workspace root. The
+      // ledger stores it verbatim and never computes or validates it itself.
+      artifactHash: typeof input.artifactHash === "string" && input.artifactHash.length > 0
+        ? input.artifactHash
+        : undefined,
       treeHash: input.treeHash === undefined
         ? this.treeHash()
         : (input.treeHash === null ? null : String(input.treeHash)),

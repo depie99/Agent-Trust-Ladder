@@ -548,6 +548,10 @@ test("a freshness-only recheck never earns L3: the rung caps at L2", async funct
     assert.equal(verdict.verified, false, "the verdict must disclose that no verifier ran");
     const ledger = openLedger({ root: root, now: T0, ttlMs: 7 * DAY });
     assert.equal(policy.parseLevel(ledger.read().state.items["T-002"].rung), 2, "the stored rung caps at L2");
+    const log = await ledger.log();
+    const end = log.filter(function (event) { return event.type === "recheck-end"; }).pop();
+    assert.equal(end.payload.verified, false, "the receipt stamps the self-attested state");
+    assert.equal(end.payload.earnedLabel, "L2", "the receipt must not claim the uncapped rung on a self-attested recheck");
     const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: T0 });
     assert.equal(snapshot.verdict.verified, false, "the projection discloses self-attested evidence");
     assert.equal(snapshot.rung.level, 2);
