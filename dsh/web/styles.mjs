@@ -614,7 +614,6 @@ export const ATL_CSS = `
 [data-atl="settings-toggle-control"][data-on="1"] { background: var(--dsw-alias-button-primary-fill); }
 [data-atl="settings-toggle-control"][data-on="1"]::after { transform: translateX(16px); }
 [data-atl="settings-toggle-control"]:focus-visible { outline: 2px solid var(--dsw-alias-button-primary-fill); outline-offset: 2px; }
-[data-atl="toggle-stretch"] { margin-inline-start: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent); }
 [data-atl="settings-footer"] { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 /* ------------------------------------------------------------------------- */
 /* The Proof Ledger — claims left, proof right, one line open                 */

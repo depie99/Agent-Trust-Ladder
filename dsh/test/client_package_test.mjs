@@ -96,6 +96,12 @@ test('package manifest declares the DSH bundle + web client contract', () => {
   assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.4'), 'engines.dsh pins the host line');
 });
 
+test('the package includes its setup guide', () => {
+  const guide = fs.readFileSync(path.join(outDir, 'README.md'), 'utf8');
+  assert.match(guide, /profiles[\\/]web/);
+  assert.match(guide, /\?token=/);
+});
+
 test('cordis.patch.yml inserts the atl-trust host row named after the package', () => {
   const patch = fs.readFileSync(path.join(outDir, 'cordis.patch.yml'), 'utf8');
   assert.ok(patch.includes('- insert:'), 'insert row');
@@ -104,7 +110,7 @@ test('cordis.patch.yml inserts the atl-trust host row named after the package', 
 });
 
 test('the packaged Host entry is the real P2 plugin (no probe fixture)', () => {
-  assert.ok(report.hostSource.endsWith('plugins/atl-trust-host.mjs'), 'host source is the real plugin path');
+  assert.ok(report.hostSource.endsWith(path.join('plugins', 'atl-trust-host.mjs')), 'host source is the real plugin path');
   assert.ok(!report.hostSource.includes('probe'), 'host source is not the probe fixture');
   const host = fs.readFileSync(path.join(outDir, 'plugins/atl-trust-host.mjs'), 'utf8');
   assert.ok(host.includes('export const name = "atl-trust"'), 'host plugin name');
@@ -137,7 +143,7 @@ test('every relative import in the package resolves to a file inside the package
       assert.ok(fs.existsSync(resolved), 'unresolved import: ' + spec + ' in ' + path.relative(outDir, file));
     }
   }
-  assert.ok(files.some((file) => file.endsWith('plugins/atl-trust-host.mjs')), 'host entry packaged');
+  assert.ok(files.includes(path.join(outDir, 'plugins', 'atl-trust-host.mjs')), 'host entry packaged');
   for (const lib of ['ledger.mjs', 'policy.mjs', 'engine.mjs', 'store.mjs', 'format.mjs']) {
     assert.ok(fs.existsSync(path.join(outDir, 'dsh/lib', lib)), 'lib tree copied: ' + lib);
   }

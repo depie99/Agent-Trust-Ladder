@@ -12,7 +12,7 @@
 //   R22/R23  ctx.commands.register: /trust, /verify, /gates
 //   web      ctx.connection.fetch.register: GET /api/atl/trust/snapshot,
 //            POST /api/atl/trust/action, GET /api/atl/trust/receipt
-//   R25      plugin Config schema: the five toggles (pins is the stretch row)
+//   R25      plugin Config schema: surface toggles
 //
 // Fail quiet: every registration is feature-detected and individually isolated.
 // A host without a service keeps the tool-only behaviour, and a failing
@@ -63,8 +63,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   gate: true,
   verdict: true,
   panel: true,
-  pins: false,
-  tuiField: true,
   ladderFile: "references/ladder.md",
   staleDays: 7,
   root: "",
@@ -83,8 +81,6 @@ export function normalizeConfig(raw) {
     gate: booleanOr(input.gate, DEFAULT_CONFIG.gate),
     verdict: booleanOr(input.verdict, DEFAULT_CONFIG.verdict),
     panel: booleanOr(input.panel, DEFAULT_CONFIG.panel),
-    pins: booleanOr(input.pins, DEFAULT_CONFIG.pins),
-    tuiField: booleanOr(input.tuiField, DEFAULT_CONFIG.tuiField),
     ladderFile: typeof input.ladderFile === "string" && input.ladderFile.length > 0 ? input.ladderFile : DEFAULT_CONFIG.ladderFile,
     staleDays: staleDays,
     root: typeof input.root === "string" ? input.root : DEFAULT_CONFIG.root,
@@ -120,7 +116,7 @@ function validateConfig(raw) {
     return { issues: [{ message: "config must be an object", path: [] }] };
   }
   const issues = [];
-  ["gate", "verdict", "panel", "pins", "tuiField"].forEach((key) => {
+  ["gate", "verdict", "panel"].forEach((key) => {
     if (input[key] !== undefined && typeof input[key] !== "boolean") {
       issues.push({ message: key + " must be a boolean", path: [key] });
     }
