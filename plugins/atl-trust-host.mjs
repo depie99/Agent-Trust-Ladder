@@ -803,7 +803,7 @@ function registerCommands(ctx, config, root, logOnce) {
           try { await recordSelection({ root: root(), itemId: raw, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
         }
         const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
-        const text = formatTrustReport(snapshot);
+        const text = formatTrustReport(snapshot, { ledgerRoot: root() });
         try { await recordToast({ root: root(), text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast trust", error); }
         return { kind: "success", text: text };
       } catch (error) {
