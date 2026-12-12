@@ -49,10 +49,11 @@ try {
   const parserPath = pluginRequire.resolve("@deepseek-ai/dsh-fs-patch");
   ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
 } catch (error) {
-  if (!process.env.DSH_HOST_DIR) throw error;
-  const hostRequire = createRequire(path.resolve(process.env.DSH_HOST_DIR, "package.json"));
-  const parserPath = hostRequire.resolve("@deepseek-ai/dsh-fs-patch");
-  ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+  if (process.env.DSH_HOST_DIR) {
+    const hostRequire = createRequire(path.resolve(process.env.DSH_HOST_DIR, "package.json"));
+    const parserPath = hostRequire.resolve("@deepseek-ai/dsh-fs-patch");
+    ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+  }
 }
 function parsePatchWithHost(patch) {
   if (!parseHostPatch) throw new Error("DSH host parser location is unavailable");
