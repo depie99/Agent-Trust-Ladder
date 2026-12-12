@@ -63,6 +63,7 @@ Developer guides, generated website, visual sources, and historical evidence.
 
 | File | Purpose |
 |---|---|
+| [docs/adr/0001-linked-worktree-ledger-root.md](../docs/adr/0001-linked-worktree-ledger-root.md) | ADR 0001 — Linked-worktree ledger root for the DSH trust ledger. |
 | [docs/api-reference.html](../docs/api-reference.html) | Generated public route; edit its Markdown source in docs/site.json. |
 | [docs/api-reference.md](../docs/api-reference.md) | Local API reference. |
 | [docs/architecture.html](../docs/architecture.html) | Generated public route; edit its Markdown source in docs/site.json. |
