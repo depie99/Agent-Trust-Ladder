@@ -65,6 +65,9 @@ html.side-collapsed .sidebottom{padding-inline:0}
 
 .main{flex:1;min-width:0}
 .topbar{height:54px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
+// #105: RTL reflow collapsed "+ New task" to one word per line — topbar
+// action labels stay on a single line in both directions.
+.topbar .btn{white-space:nowrap}
 // Browser shell only: the command bar sits between context (crumb) and
 // actions. The plugin hides #searchBtn and owns a flex header, so the grid
 // and its three zones must not leak into the plugin context.
