@@ -18,12 +18,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { buildPackage, PACKAGE_NAME, PACKAGE_VERSION, HOST_ROW_ID } from '../packaging/build-atl-trust-package.mjs';
+import { dshEnginesRange, readRelease } from '../packaging/host-range.mjs';
 import { ATL_SELECTORS, ATL_SLOTS, ATL_CONSUMED_SLOTS } from '../web/selectors.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const atlRoot = path.resolve(here, '../..');
 const workspaceRoot = path.resolve(atlRoot, '..');
 const outDir = path.join(workspaceRoot, '.local/atl-trust-dsh-package-test');
+const release = readRelease();
 
 /** Required data-atl names for the ATL-rendered web surfaces. */
 const REQUIRED_DATA_ATL = [
@@ -93,7 +95,7 @@ test('package manifest declares the DSH bundle + web client contract', () => {
     'dsh-client-ui-plugin-manager']) {
     assert.ok(manifest.dsh.client.inject.some((name) => name.includes(dep)), 'client inject lists ' + dep);
   }
-  assert.ok(manifest.engines.dsh.includes('0.2.3-alpha.4'), 'engines.dsh pins the host line');
+  assert.equal(manifest.engines.dsh, dshEnginesRange(release), 'engines.dsh is the exact alternation of the tested hosts (release/version.json)');
 });
 
 test('the package includes its setup guide', () => {

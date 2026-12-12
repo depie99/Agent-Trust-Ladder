@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.1 — 2026-12-12
+- The host range is a tested range, not a claim (#149): `engines.dsh` is now the exact alternation
+  of `release/version.json` "hosts" — `0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1` — grown only
+  when a host passes the tool-policy suites and the live clean install. The old builder assembled
+  `'>=' + host + ' <0.2.3-alpha.5'` with the ceiling as a string literal, so the range could never
+  describe more than one build (and bumping `host` alone would have produced an empty range).
+- Verified on all three hosts: the tool-policy suites (guard + Auto review ordering, 8/8 each) and
+  the live clean-install conformance; on 0.3.0-rc.1 the previously shipped pin made the host skip
+  the bundle outright (`dsh: skipping profile bundle ... incompatible with dsh 0.3.0-rc.1`).
+- `DSH_HOST_VERSION` (suites) and `ATL_DSH_HOST` (clean install) run a candidate host as evidence;
+  an unlisted version warns and never widens the claim. CI runs the suites once per listed host
+  (`dsh-host` matrix, read from `release/version.json`).
+- `dsh:test` now includes the package/contract range assertions (`host_range_test`); the contract
+  test fails on any hand-written range literal returning to the builder.
+
 ## 0.10.0 — 2026-12-07
 - Trust-only DSH plugin `@depie99/dsh-atl-trust`; the Control Plane is not included.
 - One settings card; six enforced rungs (L0–L5); composer Trust opener; command results via toast.

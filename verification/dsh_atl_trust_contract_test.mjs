@@ -19,8 +19,12 @@ check('client declares sidebarRight', /export const inject = \[[^\]]*'sidebarRig
 check('exactly one settings registration', (client.match(/contribute\(ctx, 'plugins\.bundle\.config'/g) || []).length === 1);
 check('no false "Opened the Trust tab" text', !/Opened the Trust tab/.test(host));
 check('package name is dsh-atl-trust', /PACKAGE_NAME = '@depie99\/dsh-atl-trust'/.test(builder));
-check('version from release/version.json', /PACKAGE_VERSION = RELEASE\.plugin/.test(builder) && JSON.parse(fs.readFileSync(path.join(root, 'release/version.json'), 'utf8')).plugin === '0.10.0');
-check('host pin from release/version.json', /RELEASE\.host/.test(builder) && JSON.parse(fs.readFileSync(path.join(root, 'release/version.json'), 'utf8')).host === '0.2.3-alpha.4');
+const releaseJson = JSON.parse(fs.readFileSync(path.join(root, 'release/version.json'), 'utf8'));
+check('version from release/version.json', /PACKAGE_VERSION = RELEASE\.plugin/.test(builder) && releaseJson.plugin === '0.10.1');
+check('host range derived from release/version.json hosts (issue #149)', /dshEnginesRange\(RELEASE\)/.test(builder)
+  && !/['"]>=['"]\s*\+/.test(builder)
+  && !/['"] <0\.\d/.test(builder)
+  && Array.isArray(releaseJson.hosts) && releaseJson.hosts.length >= 1 && releaseJson.hosts.includes(releaseJson.host));
 check('client keeps its own config key', /const PACKAGE = '@depie99\/dsh-atl-trust'/.test(client));
 check('build stamps the version', /__ATL_VERSION__/.test(builder) && /__ATL_VERSION__/.test(client));
 
