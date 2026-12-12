@@ -340,7 +340,20 @@ let queueFilterTouched = false;
   let studioOverviewQuestion = null;
   const studioOverviewReveals = { evidence: false, assumptions: false, request: false };
   let settingsSection = "resources";
-  let locale = (() => { try { return PLUGIN ? (document.documentElement.dataset.atlHostLocale || (/^fa/i.test(document.documentElement.lang) ? "fa-IR" : "en-US")) : (localStorage.getItem(scopedStorageKey("atl-cp-lang")) || "en-US"); } catch { return "en-US"; } })();
+  // #105: the ?lang= URL parameter must apply on first open (the issue's own
+  // reproduction step), not only after the toggle is used; it wins over the
+  // saved preference for that load and is persisted like the toggle would.
+  let locale = (() => {
+    try {
+      if (PLUGIN) return document.documentElement.dataset.atlHostLocale || (/^fa/i.test(document.documentElement.lang) ? "fa-IR" : "en-US");
+      const fromUrl = new URLSearchParams(window.location.search).get("lang");
+      if (fromUrl && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(fromUrl)) {
+        try { localStorage.setItem(scopedStorageKey("atl-cp-lang"), fromUrl); } catch { /* private browsing */ }
+        return fromUrl;
+      }
+      return localStorage.getItem(scopedStorageKey("atl-cp-lang")) || "en-US";
+    } catch { return "en-US"; }
+  })();
   window.addEventListener("atl-host-locale", event => { if (!PLUGIN) return; const next = event.detail === "fa-IR" ? "fa-IR" : "en-US"; if (locale !== next) { locale = next; render(); } });
   const selectedQueues = new Set();
   const selectedTasks = new Set();
@@ -3113,7 +3126,9 @@ operations: () => {
     }
     status.classList.toggle("red", !connected);
     status.classList.toggle("green", connected);
-    status.textContent = connected ? "Live" : "Offline · actions paused";
+    // Snapshot polling repaints this pill outside applyLocale, so it must
+    // localize at paint time (#105: it kept flipping back to English in fa-IR).
+    status.textContent = (window.ATL_I18N?.translateText || ((value) => value))(connected ? "Live" : "Offline · actions paused", locale);
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
   }
