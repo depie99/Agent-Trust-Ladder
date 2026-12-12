@@ -1,8 +1,10 @@
 name: Verify DSH trust surfaces
 
 # Unit and generated-doc checks for the native DSH bundle. The clean-install
-# conformance needs a prepared 0.2.3-alpha.4 host under .local/ and runs in the
-# development environment; everything here works from a plain checkout.
+# conformance needs a prepared host install under .local/ (matching
+# release/version.json) and runs in the development environment; everything
+# here works from a plain checkout. The dsh-host job runs the tool-policy
+# suites once per tested host version from release/version.json "hosts".
 on:
   push:
   pull_request:
