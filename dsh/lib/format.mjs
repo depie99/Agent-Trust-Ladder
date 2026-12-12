@@ -100,6 +100,10 @@ export function formatTrustReport(snapshot, options) {
   var lines = [];
   var rung = snapshot && snapshot.rung ? snapshot.rung : null;
   lines.push("ATL trust - rung " + formatRung(rung));
+  // #114: the ledger is per-worktree, so every report names the root it read.
+  if (typeof opts.ledgerRoot === "string" && opts.ledgerRoot.length > 0) {
+    lines.push("Ledger root: " + opts.ledgerRoot);
+  }
   var item = snapshot && snapshot.verdict ? snapshot.verdict : null;
   if (item && item.itemId) {
     lines.push(formatItemLine(item, { sessionId: snapshot.sessionId, gate: pendingGateFor(snapshot, item.itemId) }));

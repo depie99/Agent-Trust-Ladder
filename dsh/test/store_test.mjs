@@ -359,6 +359,9 @@ test("command formatting keeps the exact product strings and the cap that bound 
     const snapshot = await computeSnapshot({ root: root, sessionId: "s1", now: NOW + 8 * DAY });
     const report = formatTrustReport(snapshot);
     assert.match(report.split("\n")[0], /^ATL trust - rung L[0-5]/);
+    assert.doesNotMatch(report, /Ledger root/);
+    const rooted = formatTrustReport(snapshot, { ledgerRoot: root });
+    assert.match(rooted.split("\n")[1], /^Ledger root: /, "#114: /trust names the per-worktree root it read");
     assert.doesNotMatch(report, /Opened the Trust tab/);
     assert.match(report, /ATL trust - rung L2 - bound by freshness/);
     assert.match(report, /T-002 - stale - 0\/5 - gate: none - session s1/);

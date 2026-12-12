@@ -36,6 +36,7 @@ try {
   const trust = await commands.trust.handler({ rawInput: '', agent: { sessionId: 's1' } });
   check('trust returns success', trust?.kind === 'success', JSON.stringify(trust));
   check('trust text has no false tab claim', !/Opened the Trust tab/.test(trust?.text || ''));
+  check('trust names the ledger root it read', /^Ledger root: /.test((trust?.text || '').split('\n')[1] || ''), JSON.stringify((trust?.text || '').split('\n')[1]));
   const afterTrust = await computeSnapshot({ root, sessionId: 's1', config: { root } });
   check('trust writes a toast', typeof afterTrust.toast?.text === 'string' && afterTrust.toast.text.includes('ATL trust'), JSON.stringify(afterTrust.toast));
 
