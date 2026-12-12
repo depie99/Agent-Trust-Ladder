@@ -40,6 +40,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { exec } from "node:child_process";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+let parseHostPatch;
+try {
+  const pluginRequire = createRequire(import.meta.url);
+  const parserPath = pluginRequire.resolve("@deepseek-ai/dsh-fs-patch");
+  ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+} catch (error) {
+  if (!process.env.DSH_HOST_DIR) throw error;
+  const hostRequire = createRequire(path.resolve(process.env.DSH_HOST_DIR, "package.json"));
+  const parserPath = hostRequire.resolve("@deepseek-ai/dsh-fs-patch");
+  ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+}
+function parsePatchWithHost(patch) {
+  if (!parseHostPatch) throw new Error("DSH host parser location is unavailable");
+  return parseHostPatch(patch);
+}
 
 // A fresh project has no DSH trust ledger. Without one every surface hides and
 // /trust has nothing to show, so the owner can never reach the feature. Create
@@ -443,7 +461,7 @@ function hardDenial(ctx, config, root, exec, checkReceipt) {
   if (relativeTarget(ledgerRoot, sessionRoot) === null) {
     return guardDenial("ATL policy for this workspace does not cover the session directory.", "ATL_WORKSPACE_REQUIRED");
   }
-  const paths = policy.pathsForAction(name, args);
+  const paths = policy.pathsForAction(name, args, parsePatchWithHost);
   if (action.action === "edit" && paths.length === 0) {
     return guardDenial("ATL cannot determine the edit targets.");
   }

@@ -84,7 +84,8 @@ test("final guard survives a stopping allow and an approval grant", async (t) =>
   f.decision("allow");
   deny(await f.call("write", { file_path: "src/auth/login.js" }, a), "ATL_TOOL_CEILING");
   deny(await f.call("apply_patch", { input: "*** Begin Patch\n*** Add File: docs/ok.md\n+ok\n*** Add File: src/auth/login.js\n+no\n*** End Patch" }, a), "ATL_TOOL_CEILING");
-  deny(await f.call("apply_patch", { input: "*** Begin Patch\n*** Update File: app.js\n*** Move to: .trust/manager/state.json\n*** End Patch" }, a), "ATL_TOOL_CEILING");
+  deny(await f.call("apply_patch", { input: "*** Begin Patch\n*** Add File: docs/ok.md\n+ok\n *** Add File: src/auth/login.js\n+no\n*** End Patch" }, a), "ATL_TOOL_CEILING");
+  deny(await f.call("apply_patch", { input: "*** Begin Patch\n*** Update File: app.js\n*** Move to: .trust/manager/state.json\n@@\n export const value = 1;\n*** End Patch" }, a), "ATL_TOOL_CEILING");
   deny(await f.call("write", { file_path: ".trust/manager/state.json" }, a), "ATL_TOOL_CEILING");
   deny(await f.call("write", { file_path: "../outside.js" }, a), "ATL_TOOL_CEILING");
   deny(await f.call("write", { file_path: "nested/app.js" }, undefined), "ATL_SESSION_REQUIRED");

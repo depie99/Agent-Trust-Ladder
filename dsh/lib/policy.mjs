@@ -119,13 +119,15 @@ function pathFromPatchText(text) {
 }
 
 // The shipped apply_patch tool accepts multiple operations and move targets.
-export function pathsForAction(toolName, args) {
+export function pathsForAction(toolName, args, parsePatch) {
   if (toolName === "apply_patch") {
     const patch = args?.input ?? args?.patch;
     if (typeof patch !== "string") return [];
-    return Array.from(
-      patch.matchAll(/^\*\*\* (?:Update File|Add File|Delete File|Move to):[ \t]*(.+)$/gm),
-      (match) => match[1].trim(),
+    if (typeof parsePatch !== "function") throw new Error("DSH apply_patch parser is unavailable");
+    return parsePatch(patch).flatMap((operation) =>
+      operation.kind === "update" && operation.moveTo
+        ? [operation.path, operation.moveTo]
+        : [operation.path],
     );
   }
   const target = pathFromArgs(args);
