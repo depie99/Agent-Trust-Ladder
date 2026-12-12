@@ -421,13 +421,15 @@ export class Ledger {
     }
   }
 
-  // Audit trail reader. Never throws; unreadable/missing trail reads as [].
-  async log(options = {}) {
+  // The synchronous guard cannot await the audit trail. Authorization uses
+  // strict reads so unreadable or malformed history cannot grant permission.
+  readLog(options = {}) {
     const item = options && options.item !== undefined ? options.item : null;
     let text = EMPTY;
     try {
       text = fs.readFileSync(this.#paths.receipts, "utf8");
     } catch (error) {
+      if (options?.strict) throw error;
       return [];
     }
     const events = [];
@@ -439,13 +441,21 @@ export class Ledger {
       try {
         parsed = JSON.parse(line);
       } catch (error) {
+        if (options?.strict) throw error;
         continue;
       }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        if (options?.strict) throw new StateError("Invalid ATL audit event");
+        continue;
+      }
       if (item !== null && parsed.item !== item) continue;
       events.push(parsed);
     }
     return events;
+  }
+
+  async log(options = {}) {
+    return this.readLog(options);
   }
 
   async setRung(input = {}) {
@@ -572,6 +582,7 @@ export class Ledger {
         question,
         answer: entry.answer === undefined || entry.answer === null ? EMPTY : entry.answer,
         artifact: normalizeArtifacts(entry.artifact),
+        ...(entry.artifactHash === undefined ? {} : { artifactHash: entry.artifactHash }),
         treeHash: entry.treeHash === undefined ? null : entry.treeHash,
         ts: entry.ts === undefined ? null : entry.ts,
         stale: verdict.stale,

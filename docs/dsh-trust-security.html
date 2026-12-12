@@ -71,8 +71,9 @@ loads it with the same authority as any other bundle. It adds no permissions of 
 <code>ctx.connection.fetch</code>, so DSH's token/session fence runs before the handler. The snapshot
 answers <code>401</code> without the host cookie and <code>200</code> behind it (clean-install conformance).</li>
 <li><strong>Tool call -&gt; host pipeline -&gt; ATL gate.</strong> ATL can request approval through the host.
-A passing ATL recheck delegates to downstream host policy. The alpha.4 pipeline test checks
-how this composes with the bundled Auto review plugin in both registration orders.</li>
+A passing ATL recheck delegates to downstream host policy. On alpha.4 a final guard
+denies hard ceiling violations and checks completion evidence after any host approval.
+The integration tests exercise the packaged DSH registry and dispatch pipeline.</li>
 <li><strong>Workspace filesystem -&gt; ledger.</strong> The bundle uses the root configured on the plugin row
 or resolves it through the DSH workspace registry.
 Path components under <code>.trust</code> are checked with <code>lstat</code>; a symlinked or non-directory
@@ -124,14 +125,14 @@ plumbing only. Hooks are not executed by these commands.</li>
 <tr>
 <td>Denial of service</td>
 <td>Large or repeated ledger writes</td>
-<td>Bounded reads, lock TTL, atomic writes; gate fails open instead of blocking the host</td>
+<td>Lock TTL and atomic writes; final guard denies when required policy data cannot be read</td>
 <td><code>lock_test</code> stale-lock cases</td>
 </tr>
 <tr>
 <td>Elevation of privilege</td>
 <td>Use the gate to bypass host approval</td>
-<td>DSH tool policy uses an ordered waterfall. A listener that returns a decision can stop the chain</td>
-<td>host tests for gate decisions</td>
+<td>The final guard runs after the waterfall and approval. It can deny or abstain</td>
+<td>alpha.4 registry and dispatch tests</td>
 </tr>
 <tr>
 <td>Spoofing (UI)</td>
@@ -159,14 +160,18 @@ mapped directory must resolve inside the host cwd.</li>
 </ul>
 <h2 id="residual-risks-and-limits">Residual risks and limits</h2>
 <ol>
-<li><strong>The gate is fail-open.</strong> If evidence evaluation throws, the call proceeds through the host
-policy. ATL cannot grant more than the host allows; it can only insist on approval sooner.</li>
-<li><strong>The agent is the evidence recorder, not the certifier.</strong> Self-recorded or evidence-only
-(no <code>verifyCommand</code>) answers are self-attested and cap the rung at L2; L3 requires a
-verifier-backed recheck whose receipt still covers every fresh answer. The prose answers
-themselves are still unverified claims — a passing suite proves the checks, not the prose.</li>
-<li><strong>Uninitialised workspaces are ungated.</strong> The gate acts only where a ledger item exists; on a
-workspace ATL never seeded, every tool call passes through (fail-open, as above).</li>
+<li><strong>Interactive evidence prompts and final policy have different limits.</strong> The
+pre-execute evidence prompt requires an existing ledger item. The final guard
+enforces hard limits even on a fresh workspace. Ordinary in-policy interactive
+edits remain subject to the host's permission policy.</li>
+<li><strong>Verifier receipts record a configured check.</strong> Self-attested answers cap the
+assessed rung at L2. Completion requires an explicit pass for the exact target
+revision and session, with the current tree and matching answer and command
+digests. A passing check cannot independently certify the prose answers.</li>
+<li><strong>Dispatch coverage follows the tool classifier.</strong> The guard covers the two
+native completion actions and classified tool calls. Shell command classification
+is heuristic. The host sandbox owns filesystem confinement. Direct calls to
+service methods such as <code>ctx.goals.complete()</code> do not enter the tool pipeline.</li>
 <li><strong>The ledger is local state, not an append-only notary.</strong> A user with write access can delete
 <code>.trust/</code>. The receipt detects content changes, not deletion by the owner; the documented
 limit is a &quot;self-consistent commit amend that rewrites both code and receipt&quot; and ignored
@@ -174,8 +179,10 @@ files.</li>
 <li><strong>A hostile repository can influence git plumbing</strong> through its <code>.git</code> configuration. The
 bundle uses plumbing commands and a temporary index, but it does not sandbox git itself; use
 the host sandbox when working with untrusted repositories.</li>
-<li><strong>Root is the session cwd.</strong> The bundle assumes the user chose that project; it refuses
-symlinked <code>.trust</code> components but cannot validate the project contents.</li>
+<li><strong>Workspace evidence is local to the configured project.</strong> The guard compares
+the session working directory with the evidence workspace and denies calls it
+cannot resolve to that workspace. Receipts and tool preparation are separate
+from the host tool body and do not lock the entire workspace through dispatch.</li>
 <li><strong>The client renders host-provided data.</strong> Markdown/text from ledger items is rendered through
 the host renderer; sanitization is the host's contract.</li>
 </ol>
@@ -183,7 +190,8 @@ the host renderer; sanitization is the host's contract.</li>
 <div class="code-block"><button class="copy-code" type="button" aria-label="Copy code">Copy</button><pre><code class="language-sh">node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs \
   dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs \
   dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
-node verification/dsh_trust_install_test.mjs   # needs the prepared alpha.3 host under .local/
+DSH_HOST_DIR=/path/to/pinned-host node --test dsh/test/monotonic_guard_test.mjs dsh/test/auto_review_order_test.mjs
+node verification/dsh_trust_install_test.mjs   # needs the prepared alpha.4 host under .local/
 npm audit --omit=dev                            # no runtime dependencies
 </code></pre>
 </div></article><nav class="adjacent" aria-label="Adjacent pages"><a href="docs-refresh-verification.html"><small>Previous</small>Documentation verification</a><span></span></nav><footer><a href="https://github.com/depie99/Agent-Trust-Ladder/blob/main/docs/dsh-trust-security.md">View Markdown source ↗</a><a href="documentation.html">Improve this documentation</a><span>MIT</span></footer></main><aside class="page-toc"><h2>On this page</h2><nav aria-label="On this page"><a class="h2" href="#what-the-bundle-adds">What the bundle adds</a><a class="h2" href="#trust-boundaries">Trust boundaries</a><a class="h2" href="#threat-analysis-stride">Threat analysis (STRIDE)</a><a class="h2" href="#dsh-best-practices-applied">DSH best practices applied</a><a class="h2" href="#residual-risks-and-limits">Residual risks and limits</a><a class="h2" href="#how-to-re-check">How to re-check</a></nav></aside></div>

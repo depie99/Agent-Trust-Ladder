@@ -23,6 +23,8 @@
 import {
   classify,
   evaluateGate,
+  evidenceHash,
+  policy,
   openSessionLedger,
   recordGateDecision,
   recordSelection,
@@ -32,12 +34,31 @@ import {
   startRecheck,
 } from "../dsh/lib/engine.mjs";
 import { EVIDENCE_QUESTIONS } from "../dsh/lib/ledger.mjs";
-import { computeSnapshot, resolveConfig } from "../dsh/lib/store.mjs";
+import { computeSnapshot, readQuestions, resolveConfig } from "../dsh/lib/store.mjs";
 import { formatGatesReport, formatTrustReport, formatVerifyText } from "../dsh/lib/format.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { exec } from "node:child_process";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+let parseHostPatch;
+try {
+  const pluginRequire = createRequire(import.meta.url);
+  const parserPath = pluginRequire.resolve("@deepseek-ai/dsh-fs-patch");
+  ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+} catch (error) {
+  if (process.env.DSH_HOST_DIR) {
+    const hostRequire = createRequire(path.resolve(process.env.DSH_HOST_DIR, "package.json"));
+    const parserPath = hostRequire.resolve("@deepseek-ai/dsh-fs-patch");
+    ({ parsePatch: parseHostPatch } = await import(pathToFileURL(parserPath)));
+  }
+}
+function parsePatchWithHost(patch) {
+  if (!parseHostPatch) throw new Error("DSH host parser location is unavailable");
+  return parseHostPatch(patch);
+}
 
 // A fresh project has no DSH trust ledger. Without one every surface hides and
 // /trust has nothing to show, so the owner can never reach the feature. Create
@@ -104,7 +125,7 @@ export function makeVerifier(config, root) {
           resolve({ ok: false, detail: detail || "verifier failed", treeHash, passed: 0, total: 5 });
           return;
         }
-        resolve({ ok: true, detail: null, treeHash, passed: 5, total: 5 });
+        resolve({ ok: true, detail: null, treeHash, passed: 5, total: 5, verifierHash: verifierIdentity(command) });
       });
     });
   };
@@ -130,8 +151,8 @@ function validateConfig(raw) {
   if (input.ladderFile !== undefined && typeof input.ladderFile !== "string") {
     issues.push({ message: "ladderFile must be a string", path: ["ladderFile"] });
   }
-  if (input.taskClass !== undefined && typeof input.taskClass !== "string") {
-    issues.push({ message: "taskClass must be a string", path: ["taskClass"] });
+  if (input.taskClass !== undefined && (typeof input.taskClass !== "string" || !Object.hasOwn(policy.TASK_CLASSES, input.taskClass))) {
+    issues.push({ message: "taskClass must name a supported task class", path: ["taskClass"] });
   }
   if (input.verifyCommand !== undefined && typeof input.verifyCommand !== "string") {
     issues.push({ message: "verifyCommand must be a string", path: ["verifyCommand"] });
@@ -344,7 +365,9 @@ export function apply(ctx, rawConfig) {
         logOnce("workspace activation", error);
       }
     }
-    registerGate(ctx, config, root, logOnce);
+    registerDelegationMask(ctx, config, logOnce);
+    const checkGuard = registerGuard(ctx, config, root, logOnce);
+    registerGate(ctx, config, root, logOnce, checkGuard);
     registerRoutes(ctx, config, root, logOnce, previewRoots, seed);
     registerCommands(ctx, config, root, logOnce);
     registerTools(ctx, config, root, logOnce);
@@ -353,9 +376,173 @@ export function apply(ctx, rawConfig) {
   }
 }
 
+// ---- #113: final pre-dispatch authorization -----------------------------
+
+function verifierIdentity(command) {
+  return createHash("sha256").update(command).digest("hex");
+}
+
+function isDelegated(agent) {
+  return agent?.session?.header?.origin === "subagent";
+}
+
+function guardDenial(reason, code = "ATL_TOOL_CEILING") {
+  return { reason, info: { name: "AtlPolicyError", code } };
+}
+
+function relativeTarget(root, target) {
+  const relative = path.relative(root, target);
+  return path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep)
+    ? null
+    : relative.split(path.sep).join("/");
+}
+
+// New files have no real path yet. Resolve their deepest existing ancestor
+// so ordinary creates and paths through existing symlinks use the same check.
+function resolveTarget(target) {
+  try {
+    return fs.realpathSync(target);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    const parent = path.dirname(target);
+    if (parent === target) throw error;
+    if (fs.lstatSync(target, { throwIfNoEntry: false })) throw error;
+    return path.join(resolveTarget(parent), path.basename(target));
+  }
+}
+
+function verifiedCompletion(root, config, target, sessionId) {
+  if (!target || !sessionId || !config.verifyCommand) return false;
+  const ledger = openSessionLedger({ root, config });
+  const read = ledger.read();
+  const record = Object.hasOwn(read.state.items, target) ? read.state.items[target] : null;
+  if (read.corrupt || !record) return false;
+
+  const verification = ledger.readLog({ item: target, strict: true })
+    .findLast((event) => event.type === "recheck-start" || event.type === "recheck-end");
+  const receipt = verification?.payload;
+  if (verification?.type !== "recheck-end" || receipt?.ok !== true || receipt.verified !== true ||
+      receipt.sessionId !== sessionId || receipt.verifierHash !== verifierIdentity(config.verifyCommand) ||
+      receipt.evidenceHash !== evidenceHash(record)) return false;
+
+  const tree = ledger.treeHash();
+  if (!tree || tree !== receipt.treeHash || ledger.read().revision !== read.revision) return false;
+  const ttlMs = config.staleDays * 86400000;
+  const now = Date.now();
+  if (!Number.isFinite(verification.ts) || verification.ts > now || now - verification.ts > ttlMs) return false;
+  return readQuestions(record, { treeHash: tree, now, ttlMs })
+    .every((question) => question.status === "ok" && question.answer.trim() && question.treeHash === tree);
+}
+
+function hardDenial(ctx, config, root, exec, checkReceipt) {
+  const { name, arguments: args, agent } = exec;
+  const completionField = args?.action !== "complete" ? null
+    : name === "update_goal" ? "goal_id" : name === "team_task_update" ? "task_id" : null;
+  const action = classify({ toolName: name, args });
+  if (!completionField && action.requiredLevel === 0) return undefined;
+  if (!agent) return guardDenial("ATL requires a workspace session for this action.", "ATL_SESSION_REQUIRED");
+  const requiredLevel = completionField ? policy.EDIT_REQUIRED_LEVEL : action.requiredLevel;
+  if (isDelegated(agent) && requiredLevel > 2) {
+    return guardDenial("ATL caps delegated sessions at L2. This action requires L" + requiredLevel + ".");
+  }
+  if (policy.IRREVERSIBILITY_CAP < requiredLevel && action.irreversible) {
+    return guardDenial("ATL does not delegate this irreversible action.");
+  }
+
+  const workspace = root();
+  if (!workspace || !path.isAbsolute(workspace) || exec.environment) {
+    return guardDenial("ATL cannot resolve a local workspace for this action.", "ATL_WORKSPACE_REQUIRED");
+  }
+  const ledgerRoot = fs.realpathSync(workspace);
+  const cwd = ctx.get?.("workingDirectory", false)?.get(agent.session) ?? agent.session?.header?.cwd;
+  if (!cwd || !path.isAbsolute(cwd)) {
+    return guardDenial("ATL cannot resolve the session working directory.", "ATL_WORKSPACE_REQUIRED");
+  }
+  const sessionRoot = fs.realpathSync(cwd);
+  if (relativeTarget(ledgerRoot, sessionRoot) === null) {
+    return guardDenial("ATL policy for this workspace does not cover the session directory.", "ATL_WORKSPACE_REQUIRED");
+  }
+  const paths = policy.pathsForAction(name, args, parsePatchWithHost);
+  if (action.action === "edit" && paths.length === 0) {
+    return guardDenial("ATL cannot determine the edit targets.");
+  }
+  for (const target of paths) {
+    const resolved = path.resolve(sessionRoot, target);
+    const requested = relativeTarget(ledgerRoot, resolved);
+    const canonical = relativeTarget(ledgerRoot, resolveTarget(resolved));
+    if ([requested, canonical].some((candidate) =>
+      candidate === null || candidate.toLowerCase().split("/")[0] === ".trust")) {
+      return guardDenial("ATL does not delegate edits outside the workspace or to its trust ledger.");
+    }
+    for (const candidate of [requested, canonical]) {
+      const taskClass = policy.taskClassForPath(candidate);
+      if (requiredLevel > policy.classCeiling(taskClass)) {
+        return guardDenial("ATL's " + taskClass + " ceiling does not delegate this action.");
+      }
+    }
+  }
+  if (!Object.hasOwn(policy.TASK_CLASSES, config.taskClass) ||
+      requiredLevel > Math.min(policy.classCeiling(config.taskClass), policy.classCeiling(action.taskClass))) {
+    return guardDenial("ATL's task-class ceiling does not delegate this action.");
+  }
+  if (completionField && checkReceipt) {
+    const target = args[completionField];
+    const goal = name === "update_goal";
+    const kind = goal ? "goal" : "team-task";
+    const revision = goal ? args.revision : args.expected_revision;
+    if (sessionRoot === ledgerRoot && typeof target === "string" && target &&
+        Number.isSafeInteger(revision) && revision > 0 &&
+        verifiedCompletion(ledgerRoot, config, kind + ":" + target + ":" + revision, sessionIdOf(exec))) {
+      return undefined;
+    }
+    return guardDenial("ATL requires a current verifier receipt for this exact completion target and session.", "ATL_COMPLETION_UNVERIFIED");
+  }
+  return undefined;
+}
+
+function registerDelegationMask(ctx, config, logOnce) {
+  if (!config.gate || typeof ctx?.tools?.guard !== "function" || typeof ctx.on !== "function") return;
+  // The host unwinds scoped effects at agent disposal. Also release them on
+  // ATL unload so a disabled or reloaded plugin leaves no stale restrictions.
+  const masks = new Map();
+  const deny = [...policy.EDITABLE_TOOL_NAMES].filter((name) =>
+    name !== "str_replace_editor" && name !== "str_replace_based_edit_tool");
+  ctx.on("agent/created", ({ agent }) => {
+    if (!isDelegated(agent) || masks.has(agent)) return;
+    try {
+      masks.set(agent, agent.ctx.tools.restrict({ deny }));
+    } catch (error) {
+      logOnce("delegation mask", error);
+    }
+  });
+  ctx.on("agent/disposed", ({ agent }) => {
+    const dispose = masks.get(agent);
+    masks.delete(agent);
+    dispose?.();
+  });
+  ctx.effect?.(() => () => {
+    for (const dispose of masks.values()) dispose();
+    masks.clear();
+  });
+}
+
+function registerGuard(ctx, config, root, logOnce) {
+  if (!config.gate || typeof ctx?.tools?.guard !== "function") return undefined;
+  const check = (exec, checkReceipt = true) => {
+    try {
+      return hardDenial(ctx, config, root, exec, checkReceipt);
+    } catch (error) {
+      logOnce("guard", error);
+      return guardDenial("ATL could not read the policy inputs for this action.", "ATL_POLICY_UNAVAILABLE");
+    }
+  };
+  ctx.tools.guard((exec) => check(exec));
+  return check;
+}
+
 // ---- R07/R08: the tools/pre-execute participant ---------------------------
 
-function registerGate(ctx, config, root, logOnce) {
+function registerGate(ctx, config, root, logOnce, checkGuard) {
   if (!config.gate) return;
   if (!ctx || typeof ctx.on !== "function") {
     logOnce("gate", new Error("ctx.on is missing"));
@@ -363,6 +550,10 @@ function registerGate(ctx, config, root, logOnce) {
   }
   try {
     ctx.on("tools/pre-execute", async function (exec, next) {
+      // Stop hard denials before ATL can offer an approval. The final guard
+      // still runs when an earlier host listener short-circuits this waterfall.
+      const denial = checkGuard?.(exec, false);
+      if (denial) return { kind: "deny", ...denial };
       try {
         const activeRoot = root();
         if (typeof exec?.name === "string" && activeRoot) {
@@ -734,7 +925,7 @@ function registerTools(ctx, config, root, logOnce) {
     description:
       "Run the ATL evidence check for an item: the project's configured verifyCommand (or, when none is "
       + "set, an evidence-only freshness check that caps the rung at L2), bind the answers to the current "
-      + "tree, and return the rung earned.",
+      + "tree, and return the rung earned. For completion, use goal:<goal_id>:<revision> or team-task:<task_id>:<revision> in the calling session.",
     // The project's own check can be a full test suite; give it the same ceiling
     // the recheck verifier has instead of the default tool timeout.
     timeoutMs: 600000,
@@ -745,7 +936,7 @@ function registerTools(ctx, config, root, logOnce) {
       },
     },
     output: output,
-    execute: async function (args) {
+    execute: async function (args, exec) {
       if (!root()) throw new Error("No active workspace.");
       let item = args && typeof args.item === "string" ? args.item.trim() : "";
       if (!item) {
@@ -755,7 +946,7 @@ function registerTools(ctx, config, root, logOnce) {
       if (!item) throw new Error("No receipt to verify; record at least one proof first.");
       const verdict = await runRecheck(item, {
         root: root(),
-        sessionId: null,
+        sessionId: sessionIdOf(exec),
         config: config,
         ctx: ctx,
         verify: makeVerifier(config, root()),

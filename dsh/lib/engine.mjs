@@ -32,6 +32,7 @@
 // Dependency-free: Node 22 stdlib only. No DSH imports.
 // ============================================================================
 
+import { createHash } from "node:crypto";
 import { openLedger } from "./ledger.mjs";
 import * as policy from "./policy.mjs";
 import { questionLabel } from "./format.mjs";
@@ -167,6 +168,7 @@ async function rebindStale(ledger, itemId, tree) {
       question: stale[i].question,
       answer: stale[i].answer,
       artifact: stale[i].artifact,
+      artifactHash: stale[i].artifactHash,
       treeHash: tree,
     });
   }
@@ -209,24 +211,33 @@ async function defaultVerify(options) {
   return verdict;
 }
 
+export function evidenceHash(record) {
+  return createHash("sha256").update(JSON.stringify(record?.evidence ?? [])).digest("hex");
+}
+
 async function verifyOnce(options) {
   var custom = options.verify;
   if (typeof custom === "function") {
+    const ledger = options.ledger;
+    const before = ledger.treeHash();
+    const originalAnswers = evidenceHash(ledger.read().state.items[options.itemId]);
     var result = await custom({
       itemId: options.itemId,
-      ledger: options.ledger,
-      treeHash: options.ledger.treeHash(),
-      evidence: options.ledger.evidence(options.itemId),
-      missing: options.ledger.missingQuestions(options.itemId),
+      ledger,
+      treeHash: before,
+      evidence: ledger.evidence(options.itemId),
+      missing: ledger.missingQuestions(options.itemId),
     });
     var verdict = normalizedVerdict(options.itemId, result);
     if (!verdict.ok) return verdict;
-    // The configured verifier ran on this tree, so stale answers may be bound to
-    // it; all five answers still have to be present and fresh afterwards.
-    var tree = options.ledger.treeHash();
+    var tree = ledger.treeHash();
+    if (tree !== before || originalAnswers !== evidenceHash(ledger.read().state.items[options.itemId])) {
+      return { ok: false, detail: "The workspace tree or evidence changed during verification. Re-run the verifier." };
+    }
     await rebindStale(options.ledger, options.itemId, tree);
     var fresh = freshnessVerdict(options.ledger, options.itemId, tree);
     if (!fresh.ok) return fresh;
+    const checkedAnswers = evidenceHash(ledger.read().state.items[options.itemId]);
     return {
       ok: true,
       itemId: options.itemId,
@@ -236,6 +247,9 @@ async function verifyOnce(options) {
       passed: 5,
       total: 5,
       verified: true,
+      verifierHash: result?.verifierHash,
+      // Completion requires answers already bound to this run’s tree.
+      evidenceHash: originalAnswers === checkedAnswers ? checkedAnswers : undefined,
       earnedLevel: verdict.earnedLevel,
     };
   }
@@ -351,6 +365,9 @@ async function performRecheck(options) {
       verified: resolved.verified === false ? false : true,
       detail: resolved.detail === undefined ? null : resolved.detail,
       treeHash: resolved.treeHash === undefined ? null : resolved.treeHash,
+      evidenceHash: verdict.evidenceHash,
+      verifierHash: verdict.verifierHash,
+      sessionId: options.sessionId,
       by: record && record.by ? record.by : null,
       earnedLabel: rung.label,
       scope: record && record.scope ? record.scope : (record && record.title ? record.title : null),
@@ -390,6 +407,7 @@ export function startRecheck(itemId, options) {
       job: job,
       now: input.now,
       ttlMs: input.ttlMs,
+      sessionId: input.sessionId,
       verify: input.verify,
       taskClass: input.taskClass,
     }).then(finish, function (error) {
