@@ -557,6 +557,32 @@
     "All events →": "همه رویدادها ←",
     "Inspect blockers": "بررسی موانع",
     "Manager online · live": "مدیر آنلاین · زنده",
+    // 2026-12 #105: overview/tasks/shell strings captured untranslated on fa-IR.
+    // Pills and pipeline steps whose text nodes carry prefixes or are dynamic
+    // (e.g. "● Manager online · live") must match the full rendered node, so
+    // composites live in the regex table below; these are the plain phrases.
+    "No tasks yet.": "هنوز کاری نیست.",
+    "No current tasks. Shipped work is in the archive.": "کاری در جریان نیست. کارهای تحویل‌شده در بایگانی است.",
+    "No activity recorded yet.": "هنوز فعالیتی ثبت نشده است.",
+    "Triaged": "اولویت‌بندی‌شده",
+    "Spec": "مشخصه",
+    "Tests": "تست‌ها",
+    "Assigned": "تخصیص‌یافته",
+    "Verify": "راستی‌آزمایی",
+    "Current tasks": "وظایف جاری",
+    "Work still in progress": "کار هنوز در جریان است",
+    "Agent activity": "فعالیت عامل‌ها",
+    "Shipped / archived": "تحویل‌شده / بایگانی",
+    "Past work": "کارهای گذشته",
+    "PROVIDER STATUS": "وضعیت ارائه‌دهنده",
+    "⌕ Commands": "⌕ فرمان‌ها",
+    "Every delivery is traceable from requirement to test and evidence.": "هر تحویل از نیاز تا تست و شواهد قابل ردیابی است.",
+    "Create task": "ایجاد کار",
+    "+ New task": "+ وظیفهٔ جدید",
+    "Notifications": "اعلان‌ها",
+    "↵ run": "↵ اجرا",
+    "Loading the Control Plane…": "در حال بارگذاری صفحهٔ کنترل…",
+    "Try clearing your search filter or switching back to All queues.": "پاک‌کردن پالایهٔ جست‌وجو یا بازگشت به همهٔ صف‌ها را امتحان کنید.",
     "Task portfolio": "سبد وظایف",
     "Attention required": "نیازمند توجه",
     "Live activity": "فعالیت زنده",
@@ -1146,6 +1172,15 @@
     }
     let translated = core;
     const replacements = [
+      // 2026-12 #105: composites whose text nodes embed counts, names, or
+      // icon prefixes — digit-leading English left in RTL context is what
+      // produced the "actionable blockers 0" / ".No tasks yet" bidi flips.
+      [/^● Manager online · (live|offline)$/, "● مدیر آنلاین · $1"],
+      [/^(\d+) actionable blockers$/, "$1 مانع قابل‌اقدام"],
+      [/^(\d+) blocked$/, "$1 مسدود"],
+      [/^Showing (\d+) of (\d+) active tasks$/, "نمایش $1 از $2 وظیفهٔ فعال"],
+      [/^Live [-·] connected to (.+)$/, "زنده · متصل به $1"],
+      [/^Ctrl K commands · N new task · (\d+)–(\d+) pages · Esc close$/, "Ctrl K فرمان‌ها · N وظیفهٔ جدید · $1–$2 صفحه · Esc بستن"],
       [/^of (\d+) stored$/, "$1 مورد ذخیره‌شده"],
       [/^every (\d+) min$/, "هر $1 دقیقه"],
       [/^Showing (\d+) of (\d+) items after search\/filters\.$/, "نمایش $1 از $2 مورد پس از جست‌وجو/فیلتر"],
