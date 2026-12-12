@@ -619,6 +619,12 @@ html:not([data-atl-context=plugin]) .topbar .row:last-child {
   padding: 8px 12px;
 }
 
+/* #105: topbar action buttons keep their label on one line — in RTL the
+   "+ New task" button wrapped vertically when the row reflowed. */
+.topbar .btn {
+  white-space: nowrap;
+}
+
 .btn:disabled, .btn[aria-disabled=true] {
   opacity: 0.42;
   cursor: not-allowed;
