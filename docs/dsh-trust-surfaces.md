@@ -6,23 +6,29 @@ host contracts): what a clean install needs, the exact commands, the profile lay
 config toggles, the conformance command and the pin notes behind it.
 
 This guide installs a local tarball. It does not assume the package is published on npm
-or available in Discover. See the [release evidence](../release-evidence/0.10.0.md) and
+or available in Discover. See the [release evidence](../release-evidence/0.10.1.md) and
 the executable [clean-install check](#8-verification).
 
 ---
 
-## 1. Pins and the host this document is verified against
+## 1. Pins and the hosts this document is verified against
 
 | Item | Pin | Where verified |
 |---|---|---|
-| DSH host | `@deepseek-ai/dsh` **0.2.3-alpha.4** | Workspace-local install under `.local/dsh-0.2.3-alpha.4` |
+| DSH hosts (tested) | `@deepseek-ai/dsh` **0.2.3-alpha.4, 0.3.0-alpha.1, 0.3.0-rc.1** | `release/version.json` "hosts"; per-host install under `.local/dsh-<version>` |
 | Node | `^24.22.3 \|\| >=26.13.1` | Release manifest and built package engine |
-| Trust plugin | `@depie99/dsh-atl-trust` **0.10.0** | Local tarball built from this checkout |
+| Trust plugin | `@depie99/dsh-atl-trust` **0.10.1** | Local tarball built from this checkout |
 
-The runner reads the host and plugin versions from [`release/version.json`](../release/version.json)
-and checks the actual CLI version before building. It does not use the interactive DSH host
-or verify TUI compatibility. The npm commands below use a workspace-local cache and install
-directly into a disposable profile, without changing the user's default DSH profile.
+The shipped `engines.dsh` is the exact alternation of the tested hosts - it admits only hosts with
+recorded evidence (tool-policy suites plus the live clean install), never a window: the host
+evaluates ranges with `semver.satisfies(..., { includePrerelease: true })`, so a ceiling like
+`<0.3.0` would admit untested prereleases (issue #149). `host` stays the primary release pin
+(0.2.3-alpha.4). The runner reads the host and plugin versions from
+[`release/version.json`](../release/version.json) and checks the actual CLI version before
+building; `ATL_DSH_HOST=<version>` points the clean-install check at any installed host. It does
+not use the interactive DSH host or verify TUI compatibility. The npm commands below use a
+workspace-local cache and install directly into a disposable profile, without changing the user's
+default DSH profile.
 
 ---
 
@@ -53,11 +59,12 @@ profile. Use a fresh workspace if `.local/dsh-home` already contains a customize
 
 ```sh
 WORKSPACE=$PWD
+HOST_VERSION=0.2.3-alpha.4   # or any other tested host from release/version.json
 export npm_config_cache="$WORKSPACE/.local/npm-cache"
 (cd Agent-Trust-Ladder && npm ci)
-npm install --prefix "$WORKSPACE/.local/dsh-0.2.3-alpha.4" --no-audit --no-fund \
-  @deepseek-ai/dsh@0.2.3-alpha.4
-DSH_CLI="$WORKSPACE/.local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js"
+npm install --prefix "$WORKSPACE/.local/dsh-$HOST_VERSION" --no-audit --no-fund \
+  @deepseek-ai/dsh@$HOST_VERSION
+DSH_CLI="$WORKSPACE/.local/dsh-$HOST_VERSION/node_modules/@deepseek-ai/dsh/lib/bin.js"
 DSH_HOME="$WORKSPACE/.local/dsh-home" node "$DSH_CLI" --profile web --dump-config
 ```
 
@@ -71,7 +78,7 @@ node Agent-Trust-Ladder/dsh/packaging/build-atl-trust-package.mjs \
 - `--out <dir>` - staged package directory. It must be inside the workspace under `.local/` and its
   basename must start with `atl-trust`; anything else is refused.
 - `--force` - replace an existing output directory.
-- `--tarball` - also run `npm pack` and leave `.local/depie99-dsh-atl-trust-0.10.0.tgz`
+- `--tarball` - also run `npm pack` and leave `.local/depie99-dsh-atl-trust-0.10.1.tgz`
   (npm's scoped-package filename).
 - `--probe-host` - **never for installation.** Packages a temporary fixture host when
   `plugins/atl-trust-host.mjs` is missing, and marks the build `probe: true` in
@@ -82,10 +89,11 @@ The command prints one JSON report (`out`, `tarball`, `probe`, `hostSource`, `cl
 
 ```text
 <out>/
-  package.json          name @depie99/dsh-atl-trust, version 0.10.0,
+  package.json          name @depie99/dsh-atl-trust, version 0.10.1,
                         main ./plugins/atl-trust-host.mjs, exports {"./client":"./client.js"},
                         dsh.bundle.patch ./cordis.patch.yml, dsh.client.platform web,
-                        engines.dsh ">=0.2.3-alpha.4 <0.2.3-alpha.5"
+                        engines.dsh the exact alternation of release/version.json hosts
+                        (currently "0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1")
   plugins/
     atl-trust-host.mjs  copy of plugins/atl-trust-host.mjs; its "../dsh/lib/*.mjs" imports
                         resolve unchanged because the lib tree keeps the repo layout
@@ -116,14 +124,14 @@ PROFILE=$HOME_DIR/profiles/web
 # 2. install the real package tarball with npm (workspace cache; ~/.npm is read-only)
 npm_config_cache=$PWD/.local/npm-cache npm install \
   --prefix "$PROFILE" --no-audit --no-fund --prefer-offline \
-  "$WORKSPACE/.local/depie99-dsh-atl-trust-0.10.0.tgz"
+  "$WORKSPACE/.local/depie99-dsh-atl-trust-0.10.1.tgz"
 
 # 3. register the bundle in the profile (dsh plugin add would do this, but it forwards to pnpm)
 node -e 'const fs=require("fs");const f=process.argv[1];const p=JSON.parse(fs.readFileSync(f,"utf8"));p.dsh=p.dsh||{};p.dsh.profile=p.dsh.profile||{};const b=p.dsh.profile.bundles||[];if(!b.includes("@depie99/dsh-atl-trust"))b.push("@depie99/dsh-atl-trust");p.dsh.profile.bundles=b;fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$PROFILE/package.json"
 
-# 4. prove composition without booting (host version first: it must be the pin)
-DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js --version
-DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js \
+# 4. prove composition without booting (host version first: it must be a tested host)
+DSH_HOME="$HOME_DIR" node .local/dsh-$HOST_VERSION/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+DSH_HOME="$HOME_DIR" node .local/dsh-$HOST_VERSION/node_modules/@deepseek-ai/dsh/lib/bin.js \
   --profile web --dump-config | grep -n '@depie99/dsh-atl-trust'
 
 # 5. seed a healthy ATL workspace the host will boot in. Every ATL surface is
@@ -298,14 +306,15 @@ binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its absolute path. From the
 node Agent-Trust-Ladder/verification/dsh_trust_install_test.mjs
 ```
 
-It proves, against the real built package and the release-pinned alpha.4 host, on a copy of the prepared
-`DSH_HOME` under `.local/scratch/install-test/`, with a free ephemeral port:
+It proves, against the real built package and the requested host (ATL_DSH_HOST, default the
+release pin), on a copy of the prepared `DSH_HOME` under `.local/scratch/install-test/`, with a
+free ephemeral port:
 
 1. `node dsh/packaging/build-atl-trust-package.mjs --out ... --force --tarball` succeeds, the build
    is **not** a `--probe-host` fixture, the manifest main/client entries resolve inside the package,
    and the package carries the `atl-trust` bundle row.
 2. `npm install` puts the tarball into `profiles/web`, and `dsh.profile.bundles` lists it.
-3. `--version` is `0.2.3-alpha.4` (from `.local/dsh-0.2.3-alpha.4`) and `--profile web --dump-config`
+3. `--version` is the requested host (from `.local/dsh-<version>`) and `--profile web --dump-config`
    lists the package and the `atl-trust` row.
 4. A healthy ATL workspace is seeded with `dsh/conformance/seed.mjs` (`fresh-5of5`).
 5. The web host boots on the requested ephemeral port with the seeded root in a temporary patch.
@@ -326,7 +335,7 @@ Two further behaviours keep the run deterministic:
 - The DOM step dismisses the host's first-run **Preview Notice** and **Get started** overlays,
   which otherwise intercept pointer events on the sidebar.
 
-For live alpha.4 release evidence, see [0.10.0](../release-evidence/0.10.0.md).
+For live release evidence per host, see [0.10.1](../release-evidence/0.10.1.md).
 The alpha.3 conformance log from the previous bundle is historical and does not
 verify this tarball.
 
@@ -340,7 +349,7 @@ page text when the DOM step fails) and exits non-zero.
 ```sh
 npm_config_cache=$PWD/.local/npm-cache npm uninstall --prefix "$PROFILE" @depie99/dsh-atl-trust
 # remove "@depie99/dsh-atl-trust" from $PROFILE/package.json dsh.profile.bundles
-DSH_HOME="$HOME_DIR" node .local/dsh-0.2.3-alpha.4/node_modules/@deepseek-ai/dsh/lib/bin.js \
+DSH_HOME="$HOME_DIR" node .local/dsh-$HOST_VERSION/node_modules/@deepseek-ai/dsh/lib/bin.js \
   --profile web --dump-config | grep -c '@depie99/dsh-atl-trust'   # must be 0
 ```
 

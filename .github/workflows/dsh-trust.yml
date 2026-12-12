@@ -10,6 +10,17 @@ on:
   pull_request:
 
 jobs:
+  # The tested-hosts list straight from release/version.json, so the matrix
+  # can never drift from the shipped engines.dsh claim (issue #149).
+  hosts:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: list
+        run: echo "matrix=$(node -p "JSON.stringify(require('./release/version.json').hosts)")" >> "$GITHUB_OUTPUT"
+
   dsh:
     strategy:
       fail-fast: false
@@ -24,17 +35,34 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned DSH for tool policy integration tests
-        run: |
-          host_version=$(node -p "require('./release/version.json').host")
-          npm install --prefix "$RUNNER_TEMP/atl-dsh-host" --no-audit --no-fund "@deepseek-ai/dsh@$host_version"
-      - run: node --test dsh/test/auto_review_order_test.mjs dsh/test/monotonic_guard_test.mjs
-        env:
-          DSH_HOST_DIR: ${{ runner.temp }}/atl-dsh-host
       - run: node verification/dsh_atl_trust_contract_test.mjs
       - run: node dsh/test/host_commands_test.mjs
       - run: node dsh/test/ui_offline_test.mjs
-      - run: node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
+      - run: node --test dsh/test/host_range_test.mjs dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
       - run: node scripts/agent-text-lint.mjs
       - run: node verification/agent_text_test.mjs
       - run: node scripts/docs-reference.mjs --check
+
+  # The tool-policy suites run against EVERY tested host; a host leaves the
+  # matrix (and engines.dsh) only by removing it from release/version.json.
+  dsh-host:
+    name: dsh-host (${{ matrix.host }})
+    needs: hosts
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.hosts.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - name: Install DSH ${{ matrix.host }} for the tool policy integration tests
+        run: npm install --prefix "$RUNNER_TEMP/atl-dsh-host" --no-audit --no-fund "@deepseek-ai/dsh@${{ matrix.host }}"
+      - name: Tool policy suites against DSH ${{ matrix.host }}
+        run: node --test dsh/test/auto_review_order_test.mjs dsh/test/monotonic_guard_test.mjs
+        env:
+          DSH_HOST_DIR: ${{ runner.temp }}/atl-dsh-host
+          DSH_HOST_VERSION: ${{ matrix.host }}
