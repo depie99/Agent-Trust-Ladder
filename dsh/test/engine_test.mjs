@@ -6,6 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -678,4 +679,23 @@ test("recordSelection stores the active item in the audit trail", async function
   } finally {
     cleanup(root);
   }
+});
+
+
+test("a successful verifier cannot certify a tree changed by its run", async function (t) {
+  const root = mkRoot();
+  t.after(() => cleanup(root));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  fs.writeFileSync(path.join(root, "app.js"), "export const value = 1;\n");
+  const ledger = await seed({ root, rung: "L1" });
+  const result = await runRecheck("T-002", {
+    root, ledger, now: T0,
+    verify() {
+      fs.writeFileSync(path.join(root, "undeclared.js"), "export const value = 2;\n");
+      return { ok: true };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.detail, /changed during verification/);
+  assert.equal(ledger.read().state.items["T-002"].rung, "L1");
 });

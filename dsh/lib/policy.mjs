@@ -57,7 +57,7 @@ var READ_ONLY_TOOL_NAMES = new Set([
   "read", "read_file", "view", "cat", "ls", "list", "list_dir", "glob", "grep",
   "search", "ripgrep", "find", "stat", "inspect", "fetch", "web_search", "web_fetch",
 ]);
-var COMMAND_TOOL_NAMES = new Set(["bash", "run_code", "terminal", "terminal_send", "subprocess", "execute"]);
+var COMMAND_TOOL_NAMES = new Set(["bash", "pwsh", "run_code", "terminal", "terminal_send", "subprocess", "execute"]);
 var PATH_KEYS = ["file_path", "path", "file", "notebook_path", "target_file", "filename", "destination"];
 var DESTRUCTIVE_COMMAND = /(git\s+push\s+(--force|-f)|git\s+reset\s+--hard|git\s+clean\s+-[fdx]|rm\s+(-[a-z]*r[a-z]*|-[a-z]*f[a-z]*)\s|rm\s+-rf\s|drop\s+(table|database)|truncate\s+table|shutdown|mkfs|dd\s+if=)/i;
 var DESTRUCTIVE_TOOL = /(^|[_-])(delete|remove|destroy|unlink|truncate)([_-]|$)/i;
@@ -86,14 +86,15 @@ export function labelForLevel(level) {
 }
 
 export function classCeiling(taskClass) {
-  var record = TASK_CLASSES[taskClass];
+  var record = Object.hasOwn(TASK_CLASSES, taskClass) ? TASK_CLASSES[taskClass] : null;
   return record ? record.ceiling : TASK_CLASSES[DEFAULT_TASK_CLASS].ceiling;
 }
 
 export function taskClassForPath(value) {
   if (typeof value !== "string" || value.length === 0) return DEFAULT_TASK_CLASS;
+  var normalized = value.replace(/\\/g, "/");
   for (var i = 0; i < TASK_CLASS_RULES.length; i += 1) {
-    if (TASK_CLASS_RULES[i].test(value)) return TASK_CLASS_RULES[i].taskClass;
+    if (TASK_CLASS_RULES[i].test(normalized)) return TASK_CLASS_RULES[i].taskClass;
   }
   return DEFAULT_TASK_CLASS;
 }
@@ -117,6 +118,22 @@ function pathFromPatchText(text) {
   return null;
 }
 
+// The shipped apply_patch tool accepts multiple operations and move targets.
+export function pathsForAction(toolName, args, parsePatch) {
+  if (toolName === "apply_patch") {
+    const patch = args?.input ?? args?.patch;
+    if (typeof patch !== "string") return [];
+    if (typeof parsePatch !== "function") throw new Error("DSH apply_patch parser is unavailable");
+    return parsePatch(patch).flatMap((operation) =>
+      operation.kind === "update" && operation.moveTo
+        ? [operation.path, operation.moveTo]
+        : [operation.path],
+    );
+  }
+  const target = pathFromArgs(args);
+  return target ? [target] : [];
+}
+
 function pathFromArgs(args) {
   if (!args || typeof args !== "object") return null;
   for (var i = 0; i < PATH_KEYS.length; i += 1) {
@@ -135,7 +152,8 @@ export function actionForTool(toolName, args) {
   var name = typeof toolName === "string" ? toolName.toLowerCase() : "";
   if (!name) return "other";
   if (READ_ONLY_TOOL_NAMES.has(name)) return "read";
-  if (EDITABLE_TOOL_NAMES.has(name)) return "edit";
+  if (name === "str_replace_editor" && args?.command === "view") return "read";
+  if (EDITABLE_TOOL_NAMES.has(name) || DESTRUCTIVE_TOOL.test(name)) return "edit";
   if (COMMAND_TOOL_NAMES.has(name)) return "command";
   if (/(^|[_-])(edit|write|patch)([_-]|$)/.test(name)) return "edit";
   return "other";
@@ -216,7 +234,7 @@ export function rungFor(options) {
   var input = options && typeof options === "object" ? options : {};
   var record = input.record && typeof input.record === "object" ? input.record : null;
   var status = typeof input.status === "string" ? input.status : "none";
-  var taskClass = typeof input.taskClass === "string" && TASK_CLASSES[input.taskClass] ? input.taskClass : DEFAULT_TASK_CLASS;
+  var taskClass = typeof input.taskClass === "string" && Object.hasOwn(TASK_CLASSES, input.taskClass) ? input.taskClass : DEFAULT_TASK_CLASS;
   // An explicit assessed level lets a caller judge the rung from a fresh
   // verdict instead of the level frozen into the record. A passing recheck is
   // exactly that case: the evidence is verified now even though the last

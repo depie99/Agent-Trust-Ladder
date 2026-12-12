@@ -33,6 +33,10 @@ ATL uses the active DSH workspace. To pin a workspace or configure its verifier,
 
 Use the project’s actual verifier. Without a passing verifier that covers the current evidence, self-attested evidence is capped at L2. Use `/trust` to inspect the rung and `/gates` to see open holds.
 
+## Verify before completing a goal or team task
+
+Use `goal:<goal_id>:<revision>` or `team-task:<task_id>:<expected_revision>` as the trust item ID. Record the five answers on the current tree, then run `/verify <item>` in the session that will request completion. After changing the tree, record updated evidence and run the verifier again. An approval from DSH does not replace the verification receipt.
+
 ## Launch and authenticate
 
 ```powershell

@@ -418,7 +418,7 @@ test("commands return the documented result shape and exact SPEC strings", async
     assert.equal(trust.kind, "success");
     assert.match(trust.text.split("\n")[0], /^ATL trust - rung L[0-5]/);
     assert.doesNotMatch(trust.text, /Opened the Trust tab/);
-    assert.match(trust.text, /ATL trust - rung L2 - bound by self-attested/);
+    assert.match(trust.text, /ATL trust - rung L2 - bound by freshness/);
 
     const receipt = await commandFor(ctx, "trust").handler({ rawInput: "receipt T-002", agent: { sessionId: "s1" } });
     assert.equal(receipt.kind, "success");
@@ -431,7 +431,7 @@ test("commands return the documented result shape and exact SPEC strings", async
 
     const gates = await commandFor(ctx, "gates").handler({ rawInput: "", agent: { sessionId: "s1" } });
     assert.equal(gates.kind, "success");
-    assert.equal(gates.text, "1 open gate: edit src/app.js (needs L3).");
+    assert.equal(gates.text, "1 open gate: edit src/app.js (needs L3).\nT-002 stale evidence: what-changed, why, what-could-break, downstream-impact, objective-achieved");
 
     const description = commandFor(ctx, "trust").description;
     assert.equal(typeof description, "string");

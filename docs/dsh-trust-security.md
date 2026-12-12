@@ -27,8 +27,9 @@ The bundle makes no direct network requests and stores no credentials. A configu
    `ctx.connection.fetch`, so DSH's token/session fence runs before the handler. The snapshot
    answers `401` without the host cookie and `200` behind it (clean-install conformance).
 2. **Tool call -> host pipeline -> ATL gate.** ATL can request approval through the host.
-   A passing ATL recheck delegates to downstream host policy. The alpha.4 pipeline test checks
-   how this composes with the bundled Auto review plugin in both registration orders.
+   A passing ATL recheck delegates to downstream host policy. On alpha.4 a final guard
+   denies hard ceiling violations and checks completion evidence after any host approval.
+   The integration tests exercise the packaged DSH registry and dispatch pipeline.
 3. **Workspace filesystem -> ledger.** The bundle uses the root configured on the plugin row
    or resolves it through the DSH workspace registry.
    Path components under `.trust` are checked with `lstat`; a symlinked or non-directory
@@ -45,8 +46,8 @@ The bundle makes no direct network requests and stores no credentials. A configu
 | Tampering | Pre-plant a `.trust` symlink in a repository to redirect writes | `assertSafeDir`: components must be real directories under the root | symlink regression test |
 | Repudiation | Edit or delete evidence after a verdict | Monotonic `seq` JSONL trail; receipt tree hash | `ledger_test` sequence tests |
 | Information disclosure | Leak project data through the bundle | No network egress; routes behind the host fence; no secrets read or stored; `cache-control: no-store` | code inventory; conformance |
-| Denial of service | Large or repeated ledger writes | Bounded reads, lock TTL, atomic writes; gate fails open instead of blocking the host | `lock_test` stale-lock cases |
-| Elevation of privilege | Use the gate to bypass host approval | DSH tool policy uses an ordered waterfall. A listener that returns a decision can stop the chain | host tests for gate decisions |
+| Denial of service | Large or repeated ledger writes | Lock TTL and atomic writes; final guard denies when required policy data cannot be read | `lock_test` stale-lock cases |
+| Elevation of privilege | Use the gate to bypass host approval | The final guard runs after the waterfall and approval. It can deny or abstain | alpha.4 registry and dispatch tests |
 | Spoofing (UI) | Draw ATL UI outside the host slots | The client injects the seven named host packages and renders inside their slots; unknown snapshot -> render nothing | client package tests |
 
 ## DSH best practices applied
@@ -67,14 +68,18 @@ The bundle makes no direct network requests and stores no credentials. A configu
 
 ## Residual risks and limits
 
-1. **The gate is fail-open.** If evidence evaluation throws, the call proceeds through the host
-   policy. ATL cannot grant more than the host allows; it can only insist on approval sooner.
-2. **The agent is the evidence recorder, not the certifier.** Self-recorded or evidence-only
-   (no `verifyCommand`) answers are self-attested and cap the rung at L2; L3 requires a
-   verifier-backed recheck whose receipt still covers every fresh answer. The prose answers
-   themselves are still unverified claims — a passing suite proves the checks, not the prose.
-3. **Uninitialised workspaces are ungated.** The gate acts only where a ledger item exists; on a
-   workspace ATL never seeded, every tool call passes through (fail-open, as above).
+1. **Interactive evidence prompts and final policy have different limits.** The
+   pre-execute evidence prompt requires an existing ledger item. The final guard
+   enforces hard limits even on a fresh workspace. Ordinary in-policy interactive
+   edits remain subject to the host's permission policy.
+2. **Verifier receipts record a configured check.** Self-attested answers cap the
+   assessed rung at L2. Completion requires an explicit pass for the exact target
+   revision and session, with the current tree and matching answer and command
+   digests. A passing check cannot independently certify the prose answers.
+3. **Dispatch coverage follows the tool classifier.** The guard covers the two
+   native completion actions and classified tool calls. Shell command classification
+   is heuristic. The host sandbox owns filesystem confinement. Direct calls to
+   service methods such as `ctx.goals.complete()` do not enter the tool pipeline.
 4. **The ledger is local state, not an append-only notary.** A user with write access can delete
    `.trust/`. The receipt detects content changes, not deletion by the owner; the documented
    limit is a "self-consistent commit amend that rewrites both code and receipt" and ignored
@@ -82,8 +87,10 @@ The bundle makes no direct network requests and stores no credentials. A configu
 5. **A hostile repository can influence git plumbing** through its `.git` configuration. The
    bundle uses plumbing commands and a temporary index, but it does not sandbox git itself; use
    the host sandbox when working with untrusted repositories.
-6. **Root is the session cwd.** The bundle assumes the user chose that project; it refuses
-   symlinked `.trust` components but cannot validate the project contents.
+6. **Workspace evidence is local to the configured project.** The guard compares
+   the session working directory with the evidence workspace and denies calls it
+   cannot resolve to that workspace. Receipts and tool preparation are separate
+   from the host tool body and do not lock the entire workspace through dispatch.
 7. **The client renders host-provided data.** Markdown/text from ledger items is rendered through
    the host renderer; sanitization is the host's contract.
 
@@ -93,6 +100,7 @@ The bundle makes no direct network requests and stores no credentials. A configu
 node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs \
   dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs \
   dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
-node verification/dsh_trust_install_test.mjs   # needs the prepared alpha.3 host under .local/
+DSH_HOST_DIR=/path/to/pinned-host node --test dsh/test/monotonic_guard_test.mjs dsh/test/auto_review_order_test.mjs
+node verification/dsh_trust_install_test.mjs   # needs the prepared alpha.4 host under .local/
 npm audit --omit=dev                            # no runtime dependencies
 ```
