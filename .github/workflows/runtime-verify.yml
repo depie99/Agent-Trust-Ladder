@@ -31,6 +31,9 @@ jobs:
       - run: node verification/daemon_test.mjs
       - run: node verification/deepseek_host_ui_test.mjs
       - run: node verification/ui_axe_test.mjs
+      - run: node verification/shell_responsive_test.mjs
+      - run: node verification/control_plane_responsive_test.mjs
+      - run: node verification/control_plane_plugin_ui_test.mjs
       - run: python scripts/build_mode_skills.py --check
       - run: node verification/sync_skills_test.mjs
       - run: node verification/approval_test.mjs
