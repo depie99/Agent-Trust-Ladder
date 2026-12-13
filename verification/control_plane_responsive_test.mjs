@@ -80,10 +80,24 @@ try {
       const summary = document.querySelector('.studio-settings > summary');
       const details = summary?.closest('details');
       if (details && !details.open) summary.click();
-      const button = [...(details ?? document).querySelectorAll('button')].find(el => (el.textContent || '').trim() === want);
+      // the mode buttons carry their accessible name in aria-label — their
+      // text content includes the pill ("Local skeleton" + "Free"). Switching
+      // mode re-renders the composer and replaces these nodes, so the state
+      // is read back from the live DOM, not the clicked node.
+      const find = () => [...document.querySelectorAll('button[data-action^="mode:"]')].find(el => el.getAttribute('aria-label') === want);
+      const button = find();
       if (!button) return null;
       button.click();
-      return button.getAttribute('aria-pressed');
+      return new Promise(resolve => {
+        const started = performance.now();
+        const tick = () => {
+          const fresh = find();
+          const state = fresh ? fresh.getAttribute('aria-pressed') : null;
+          if (state === 'true' || performance.now() - started > 1500) resolve(state);
+          else setTimeout(tick, 60);
+        };
+        tick();
+      });
     }, label);
     assert.equal(pressed, 'true', `the ${label} planning-mode control applies`);
   };
