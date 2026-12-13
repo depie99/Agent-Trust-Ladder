@@ -572,7 +572,13 @@ textarea.input{resize:vertical;min-height:110px}
 @media(max-width:980px){.studio-layout.twocol{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){.studio-step-card .grid.two{grid-template-columns:minmax(0,1fr)}.studio-step-card .row.between{flex-wrap:wrap}}
 @media(max-width:450px){.studio-mode-switch .tasks-seg-btn{font-size:12px;padding:7px 4px}.studio-step-card.pad{padding:14px}}
-@media(max-width:600px){.pagehead{flex-direction:column;align-items:stretch;gap:12px}.pagehead>.bar{width:100%}.pagehead>.bar .btn{flex:1;min-width:0;white-space:normal}}
+// #route-matrix audit, 320px: `min-width:0` let a squeezed action button
+// ("+ Register repository" on the Repositories KPI bar) shrink below its
+// min-content, so the word "repository" escaped the button's border box and
+// created document-level scroll overflow (the 0% flex-basis made the item
+// always "fit" its line, defeating flex-wrap). min-content floors the button
+// and forces the wrap instead; equal-grow sizing on shared lines is unchanged.
+@media(max-width:600px){.pagehead{flex-direction:column;align-items:stretch;gap:12px}.pagehead>.bar{width:100%}.pagehead>.bar .btn{flex:1 1 0%;min-width:min-content;white-space:normal}}
 .studio-mode-box{background:var(--raised);border:1px solid var(--border);border-radius:9px;padding:14px;margin-top:12px}
 .studio-mode-box .row.between{align-items:center}
 .studio-mode-box .task-sec-card{border:1px solid var(--border);border-radius:8px;padding:10px 12px}

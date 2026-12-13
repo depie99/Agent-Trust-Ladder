@@ -3417,8 +3417,8 @@ textarea.input {
     width: 100%;
   }
   .pagehead > .bar .btn {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 0%;
+    min-width: min-content;
     white-space: normal;
   }
 }
@@ -10593,6 +10593,7 @@ html[data-atl-context=plugin] .topbar {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .source-v2 .source-section, .source-design .source-section {
   background: var(--surface);
