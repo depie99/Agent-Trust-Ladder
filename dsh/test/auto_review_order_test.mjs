@@ -14,8 +14,15 @@ assert.ok(hostDir, 'Set DSH_HOST_DIR to a directory with the pinned DSH installa
 const host = createRequire(path.resolve(hostDir, 'package.json'));
 const dsh = createRequire(host.resolve('@deepseek-ai/dsh/package.json'));
 const release = JSON.parse(readFileSync(new URL('../../release/version.json', import.meta.url), 'utf8'));
+// DSH_HOST_VERSION points the suite at a candidate host (issue #149 evidence
+// runs); it never widens the shipped engines.dsh claim.
+const requestedVersion = process.env.DSH_HOST_VERSION || release.host;
+const listedHosts = Array.isArray(release.hosts) ? release.hosts : [release.host];
+if (!listedHosts.includes(requestedVersion)) {
+  console.warn('[atl] DSH_HOST_VERSION ' + requestedVersion + ' is not in release/version.json hosts; evidence run only, not a supported-host claim');
+}
 const hostVersion = dsh('./package.json').version;
-assert.equal(hostVersion, release.host);
+assert.equal(hostVersion, requestedVersion);
 assert.equal(dsh('@deepseek-ai/dsh-experimental-auto-review/package.json').version, hostVersion);
 const { apply: applyReview } = await import(pathToFileURL(dsh.resolve('@deepseek-ai/dsh-experimental-auto-review')));
 const { ToolExecutionPipeline } = await import(pathToFileURL(dsh.resolve('@deepseek-ai/dsh-tools/pipeline')));

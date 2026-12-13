@@ -3,22 +3,28 @@
 // dsh_trust_install_test.mjs - P5 clean-install conformance for the ATL DSH
 // trust surfaces (atl-marketplace #12/#13/#14: clean install + plugin config).
 //
-// It proves, against the REAL built package and the REAL release-pinned DSH
-// host, on a COPY of the prepared DSH_HOME, with a free ephemeral port:
+// It proves, against the REAL built package and a REAL DSH host, on a COPY of
+// the prepared DSH_HOME, with a free ephemeral port:
 //   1. the package builds from dsh/packaging/build-atl-trust-package.mjs
 //      (real host plugin, never the --probe-host fixture),
 //   2. npm installs the tarball into the web profile and the bundle is added
 //      to dsh.profile.bundles,
-//   3. the host reports the release-pinned version and the plugin is in --dump-config,
+//   3. the host reports its version and the plugin is in --dump-config,
 //   4. the host boots and GET /api/atl/trust/snapshot answers with a JSON
 //      snapshot only behind the token fence (no cookie => refused),
 //   5. plugins.bundle.config renders the ATL card with three settings switches,
 //   6. npm uninstall + bundle removal leaves the host booting clean.
 //
+// The host under test is .local/dsh-<version> for ATL_DSH_HOST if set, else the
+// release pin (release/version.json "host"). A candidate host is an evidence
+// run: it never widens the shipped engines.dsh claim (issue #149) - the claim
+// changes only through release/version.json "hosts".
+//
 // No skips. Every step that shells out prints the exact command and exit status
 // on failure and exits non-zero.
 //
 // Run: node verification/dsh_trust_install_test.mjs
+//      ATL_DSH_HOST=0.3.0-rc.1 node verification/dsh_trust_install_test.mjs
 // ============================================================================
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -32,7 +38,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ATL = path.resolve(HERE, "..");
 const WORKSPACE = path.resolve(ATL, "..");
 const RELEASE = JSON.parse(fs.readFileSync(path.join(ATL, "release/version.json"), "utf8"));
-const HOST_INSTALL = path.join(WORKSPACE, ".local", "dsh-" + RELEASE.host);
+// ATL_DSH_HOST selects a candidate host for an evidence run (issue #149);
+// default is the release pin. An unlisted version warns - it never widens the
+// shipped engines.dsh claim, which only changes through release/version.json.
+const HOST_VERSION = process.env.ATL_DSH_HOST || RELEASE.host;
+if (HOST_VERSION !== RELEASE.host && !(Array.isArray(RELEASE.hosts) ? RELEASE.hosts : [RELEASE.host]).includes(HOST_VERSION)) {
+  console.warn("[atl] ATL_DSH_HOST " + HOST_VERSION + " is not in release/version.json hosts; evidence run only, not a supported-host claim");
+}
+const HOST_INSTALL = path.join(WORKSPACE, ".local", "dsh-" + HOST_VERSION);
 const DSH_CLI = path.join(HOST_INSTALL, "node_modules/@deepseek-ai/dsh/lib/bin.js");
 const HOME_SRC = path.join(WORKSPACE, ".local/dsh-home");
 const SCRATCH = path.join(WORKSPACE, ".local/scratch/install-test");
@@ -429,16 +442,16 @@ async function main() {
     // ---- preconditions ----------------------------------------------------
     for (const [label, target] of [
       ["ATL package builder", BUILD_SCRIPT],
-      ["DSH " + RELEASE.host + " CLI", DSH_CLI],
+      ["DSH " + HOST_VERSION + " CLI", DSH_CLI],
       ["prepared DSH_HOME", path.join(HOME_SRC, "profiles/web/package.json")],
     ]) {
       assert.ok(fs.existsSync(target), label + " is missing: " + target);
     }
     const hostVersion = run(process.execPath, [DSH_CLI, "--version"], { env: { DSH_HOME: HOME_SRC } });
-    assert.equal(hostVersion.stdout.trim(), RELEASE.host, "wrong workspace-local DSH version");
+    assert.equal(hostVersion.stdout.trim(), HOST_VERSION, "wrong workspace-local DSH version (expected ATL_DSH_HOST or the release pin)");
     log("VERSION " + hostVersion.command + " -> " + hostVersion.stdout.trim());
     const hostSrcPackageBefore = fs.readFileSync(path.join(HOME_SRC, "profiles/web/package.json"), "utf8");
-    pass("preconditions: builder, pinned DSH " + RELEASE.host + ", prepared DSH_HOME, Node " + process.version);
+    pass("preconditions: builder, DSH " + HOST_VERSION + ", prepared DSH_HOME, Node " + process.version);
 
     fs.rmSync(SCRATCH, { recursive: true, force: true });
     fs.mkdirSync(SCRATCH, { recursive: true });
@@ -511,7 +524,7 @@ async function main() {
     assert.ok(dump.stdout.includes(PACKAGE_NAME), "--dump-config does not list " + PACKAGE_NAME);
     assert.ok(dump.stdout.includes(HOST_ROW_ID), "--dump-config does not list the " + HOST_ROW_ID + " row");
     log("DUMPCONFIG " + dump.command + " [exit 0] lists " + PACKAGE_NAME + " / " + HOST_ROW_ID);
-    pass("host reports " + RELEASE.host + " and --dump-config lists the installed bundle");
+    pass("host reports " + HOST_VERSION + " and --dump-config lists the installed bundle");
 
     // ---- 4. boot on a free ephemeral port ---------------------------------
     const port = await pickPort();
