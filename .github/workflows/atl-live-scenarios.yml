@@ -1,0 +1,54 @@
+# ATL live scenarios (issue #158 directive): every PR runs its affected live
+# scenarios on real hosts through the real install path. Unprivileged CI:
+# hosts install from the public registry, the plugin builds from the PR head,
+# profiles are fresh per scenario, and no credentials are required. Not a
+# branch-protection requirement until the check reports reliably; ATL and its
+# automation never merge.
+name: ATL live scenarios
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  live-scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ATL_PLUGIN_DSH_E2E: "1"
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install pnpm (the host's plugin install path forwards to it)
+        run: npm install -g pnpm@11
+      - run: npm ci
+      - name: Prepare real hosts (tested + refused + TUI candidates)
+        run: |
+          set -e
+          i=0
+          mkdir -p "$RUNNER_TEMP/dsh-hosts"
+          for version in 0.2.3-alpha.3 0.2.3-alpha.4 0.2.2-rc.5 0.2.3-alpha.1 0.3.0-alpha.1 0.3.0-rc.1; do
+            i=$((i+1))
+            dir="$RUNNER_TEMP/dsh-hosts/host-$i"
+            npm install --prefix "$dir" --no-audit --no-fund "@deepseek-ai/dsh@$version"
+            actual=$(node -p "JSON.parse(require('fs').readFileSync('$dir/node_modules/@deepseek-ai/dsh/package.json','utf8')).version")
+            echo "host $version installed at $dir (actual $actual)"
+          done
+          echo "ATL_DSH_HOST_DIRS=$RUNNER_TEMP/dsh-hosts/host-1;$RUNNER_TEMP/dsh-hosts/host-2;$RUNNER_TEMP/dsh-hosts/host-3;$RUNNER_TEMP/dsh-hosts/host-4;$RUNNER_TEMP/dsh-hosts/host-5;$RUNNER_TEMP/dsh-hosts/host-6" >> "$GITHUB_ENV"
+      - name: Run the live install scenarios
+        run: node verification/plugin_dsh_live_install_test.mjs
+      - name: Upload the scenario report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atl-live-scenario-report
+          path: .atl-evidence/plugin-dsh-live/report.json
+          if-no-files-found: warn
