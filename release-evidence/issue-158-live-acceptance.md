@@ -47,3 +47,45 @@ Merging (never), publishing the marketplace release, changing the trust bundle's
 
 - ASSUMPTION (host source, #149 evidence): install-time refusal prints `incompatible-version`; composition-time refusal prints the "skipping profile bundle" line — both re-observed live in this acceptance run.
 - OPEN: whether the TUI live checks pass on `0.2.3-alpha.3` — decided by the run, not by preference.
+
+---
+
+## Evidence matrix (executed 2026-12-13, run `plugin-dsh-live-1797163250099`)
+
+Artifacts (SHA-256, built once at the PR head; versions are never trusted as identity):
+
+| Artifact | SHA-256 |
+|---|---|
+| web `depie99-atl-plugin-0.6.28.tgz` (alternation) | `801645eaa07059f55a2cd18c4ecf60ebc5dbe7ee707e7aef55509d435470edbe` |
+| web window red control (prior manifest) | `45e52259c9ca6fa9e78017f9ef243e1a19d127647096bd8effb00310b00a19e2` |
+| root TUI `depie99-atl-0.2.0.tgz` (TUI alternation) | `f6233fbfef90d7d8e3f1f77f637599666fada296b32b62d971e475c8601145fd` |
+| root window red control (prior manifest) | `19d2a9744f6cf8f6dedf4f145e2eea39dd5d7f960ab06ff09839bfb43390ffcb` |
+
+Hosts: real installs at `D:\AgentData\Runtimes\` — `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.3-alpha.1`, `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.1` (each version read from its installed `@deepseek-ai/dsh/package.json`); install path: `dsh plugin --profile <name> add <tarball>` (pnpm 11.0.9-forwarded); profiles fresh per scenario.
+
+| Scenario | Result |
+|---|---|
+| web.admit.0.2.3-alpha.4 / 0.3.0-alpha.1 / 0.3.0-rc.1 (install → composition → SERVING surface) | **PASS ×3** |
+| web.refuse.0.2.2-rc.5 (install-path preflight refusal) | **PASS** |
+| web.redcontrol.window-admits-alpha3 (old window admits what the alternation refuses — the discrimination pair) | **PASS** |
+| web.allowversion.0.2.2-rc.5 (exact-pair exemption persists in compatibility.json; exempted install composes) | **PASS** |
+| tui.admit.0.2.3-alpha.4 / 0.3.0-alpha.1 / 0.3.0-rc.1 / **0.2.3-alpha.3** | **PASS ×4** (alpha.3 retention is live-evidence-backed; it stays in tuiHosts) |
+| tui.refuse.0.2.2-rc.5 | **PASS** |
+| tui.redcontrol.window-semver (old window admits rc.2/alpha.5/0.2.4-0 neighbours; alternation refuses each) | **PASS** |
+| hostsemver.build-metadata (`rc.1+next` compares equal to `rc.1`; hashes pin artifacts) | **PASS** |
+| blocked.0.2.3-alpha.1-recorded | **PASS** (BLOCKED, see Known limits) |
+
+**14/14 scenarios green.** Full per-scenario detail: `.atl-evidence/plugin-dsh-live/report.json` (runner `verification/plugin_dsh_live_install_test.mjs`, gated `ATL_PLUGIN_DSH_E2E=1`).
+
+## Environment notes
+
+- The install-time preflight is host-version-dependent: `0.2.2-rc.5` refuses at `dsh plugin add`; the `0.2.3-alpha.3`/`alpha.4` line has NO install preflight for this pair and NO composition-time engines check either (the plugin loads unchecked) — the alternation's alpha.3 refusal is therefore enforced by hosts carrying the check (proven at rc.5 for both layers; the 0.10.1 evidence shows the rc.1 skip line for the trust bundle's pin).
+- `dsh 0.2.3-alpha.1` is BLOCKED upstream: its own `dsh-app-boot` imports `EntryValidationError` from `@deepseek-ai/cordis-plugin-loader@1.1.0`, which does not export it — every host command crashes at module load. Not a plugin concern; excluded from the matrix and recorded as a scenario.
+- Template provisioning carries explicit ephemeral-port app args: the web template's webserver binds hard-coded port 3080 otherwise (collides with any live DSH instance).
+- Playwright deep-UI passes (task create/persistence/approvals through the plugin's Control Plane surface) run separately; this matrix proves admission, composition, refusal and serving end to end.
+
+## Known limits
+
+- The discriminating neighbour versions (`0.3.0-rc.2`, `0.2.3-alpha.5`, `0.2.4-0`) are unpublished — the window-vs-alternation difference on those is asserted at the evaluation-semantics level (host-family semver), not by live install.
+- `0.3.0-rc.1+next` build-metadata equivalence is asserted at the evaluation level and recorded here; hashes pin the artifacts independently of version matching.
+- The marketplace `dsh-index.json` row still advertises the old broad range for 0.6.22 — release-bound fix (new index entry must match the verified web tarball and pass the marketplace install path).
