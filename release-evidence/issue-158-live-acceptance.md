@@ -89,3 +89,20 @@ Hosts: real installs at `D:\AgentData\Runtimes\` — `0.2.3-alpha.4`, `0.2.3-alp
 - The discriminating neighbour versions (`0.3.0-rc.2`, `0.2.3-alpha.5`, `0.2.4-0`) are unpublished — the window-vs-alternation difference on those is asserted at the evaluation-semantics level (host-family semver), not by live install.
 - `0.3.0-rc.1+next` build-metadata equivalence is asserted at the evaluation level and recorded here; hashes pin the artifacts independently of version matching.
 - The marketplace `dsh-index.json` row still advertises the old broad range for 0.6.22 — release-bound fix (new index entry must match the verified web tarball and pass the marketplace install path).
+
+## User-act acceptance (executed 2026-12-13, `plugin-useracts-*` on host 0.2.3-alpha.4)
+
+Driver: `verification/e2e/plugin_issue158_user_acts_test.mjs` (gated `ATL_PLUGIN_DSH_E2E=1`), Playwright chromium through the real host web UI (token-banner authenticated; DOM-evaluate clicks against the 2s snapshot repaint):
+
+| Step | Result |
+|---|---|
+| Provision (web template recreate, ephemeral port — never 3080) | **PASS** |
+| Install through the real install path | **PASS** |
+| Surface enable (settings POST 200; reload applies) | **PASS** |
+| Control Plane opens — plugin frame serves `data-atl-context="plugin"` | **PASS** |
+| Task create through the plugin's own intake (issue text; Tasks → New task → Create task) | **PASS** |
+| Invalid workspace → visible 404 error, no crash | **PASS** |
+| Host restart → created task persists | **PASS** |
+| Zero page errors across the journey | **PASS** |
+
+**8/8 user-act steps green.** Detail: `.atl-evidence/plugin-dsh-live/user-acts-report.json`.
