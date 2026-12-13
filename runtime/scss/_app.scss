@@ -71,14 +71,23 @@ html.side-collapsed .sidebottom{padding-inline:0}
 // Browser shell only: the command bar sits between context (crumb) and
 // actions. The plugin hides #searchBtn and owns a flex header, so the grid
 // and its three zones must not leak into the plugin context.
-html:not([data-atl-context="plugin"]) .topbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,500px) minmax(0,1fr);align-items:center;gap:14px}
-html:not([data-atl-context="plugin"]) .topbar .row:first-child{justify-self:start;min-width:0}
-html:not([data-atl-context="plugin"]) .topbar .row:last-child{justify-self:end}
+// The actions cluster is unshrinkable (fixed-width buttons), so sizing it as a
+// 1fr track starved it and let the command bar slide under the language button
+// (#159 follow-up: seen in RTL where the overflow lands on the actions side).
+// The actions column now takes exactly its content width, the command bar
+// flexes between a 200px floor and its 500px cap, and both the command-bar
+// label and the crumb ellipsize instead of overlapping or wrapping mid-phrase.
+html:not([data-atl-context="plugin"]) .topbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,1fr) auto;align-items:center;gap:14px}
+html:not([data-atl-context="plugin"]) .topbar .row:first-child{justify-self:start;min-width:0;overflow:hidden}
+html:not([data-atl-context="plugin"]) .topbar .row:last-child{justify-self:end;min-width:0}
+html:not([data-atl-context="plugin"]) .topbar .cmdbar{max-width:500px;min-width:0}
+html:not([data-atl-context="plugin"]) .topbar .row:first-child > #crumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cmdbar{display:flex;align-items:center;gap:9px;width:100%;height:34px;padding:0 6px 0 11px;background:var(--field-bg);border:1px solid var(--border);border-radius:8px;color:var(--faint);font-size:12.5px;text-align:start}
 .cmdbar:hover{border-color:var(--accent-edge);color:var(--muted)}
 .cmdbar svg{width:15px;height:15px;flex:none}
 .cmdbar .grow{flex:1}
 .cmdbar .key{color:var(--accent);border-color:var(--accent-edge);background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:700}
+.cmdbar .cmdbar-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1100px){html:not([data-atl-context="plugin"]) .topbar .cmdbar-label{display:none}}
 @media(max-width:720px){html:not([data-atl-context="plugin"]) .topbar .cmdbar .key{display:none}}
 .row{display:flex;gap:10px;align-items:center}
@@ -149,7 +158,7 @@ textarea.input{resize:vertical;min-height:110px}
 .field{margin-bottom:15px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .flow{display:flex;gap:6px;flex-wrap:wrap}
-.step{padding:9px;border:1px solid var(--field-edge);border-radius:6px;font-size:11px;color:var(--step-ink)}
+.step{padding:9px;border:1px solid var(--field-edge);border-radius:6px;font-size:11px;color:var(--step-ink);white-space:nowrap}
 .step.current{color:var(--accent);border-color:var(--step-on-edge);background:var(--step-on-bg)}
 
 .terminal{background:var(--term-bg);border-radius:8px;border:1px solid var(--term-edge);color:var(--term-ink);padding:15px;min-height:250px;max-height:350px;overflow:auto;white-space:pre-wrap;line-height:1.75}

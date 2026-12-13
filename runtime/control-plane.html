@@ -505,7 +505,7 @@ html.side-collapsed .sidebottom {
 
 html:not([data-atl-context=plugin]) .topbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(200px, 500px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto;
   align-items: center;
   gap: 14px;
 }
@@ -513,10 +513,24 @@ html:not([data-atl-context=plugin]) .topbar {
 html:not([data-atl-context=plugin]) .topbar .row:first-child {
   justify-self: start;
   min-width: 0;
+  overflow: hidden;
 }
 
 html:not([data-atl-context=plugin]) .topbar .row:last-child {
   justify-self: end;
+  min-width: 0;
+}
+
+html:not([data-atl-context=plugin]) .topbar .cmdbar {
+  max-width: 500px;
+  min-width: 0;
+}
+
+html:not([data-atl-context=plugin]) .topbar .row:first-child > #crumb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cmdbar {
@@ -554,6 +568,13 @@ html:not([data-atl-context=plugin]) .topbar .row:last-child {
   border-color: var(--accent-edge);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   font-weight: 700;
+}
+
+.cmdbar .cmdbar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 1100px) {
@@ -905,6 +926,7 @@ textarea.input {
   border-radius: 6px;
   font-size: 11px;
   color: var(--step-ink);
+  white-space: nowrap;
 }
 
 .step.current {
