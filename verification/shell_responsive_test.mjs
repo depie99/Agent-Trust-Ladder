@@ -205,6 +205,15 @@ try {
       return null;
     });
     assert.ok(threshold, 'cp-shell container query present in the shipped stylesheet');
+    // container-type implies layout containment, which re-anchors position:fixed
+    // descendants; only the header region may carry it — .main grows past 100vh
+    // on long pages and must keep the pending-updates pill at the viewport edge.
+    const containment = await sweepPage.evaluate(() => ({
+      main: getComputedStyle(document.querySelector('.main')).containerType,
+      anchor: getComputedStyle(document.querySelector('.topbar-anchor')).containerType,
+    }));
+    assert.equal(containment.main, 'normal', `.main must stay a non-container (got ${containment.main}) so fixed overlays keep viewport anchoring`);
+    assert.equal(containment.anchor, 'inline-size', `.topbar-anchor must be the cp-shell container (got ${containment.anchor})`);
     const setContainerWidth = async (target) => {
       const frame = await sweepPage.evaluate(() => {
         const main = document.querySelector('.main').getBoundingClientRect();
