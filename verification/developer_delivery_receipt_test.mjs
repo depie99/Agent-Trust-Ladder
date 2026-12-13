@@ -14,6 +14,7 @@ import {
 import { recordChanges } from "../runtime/lib/delivery.mjs";
 
 const sha = (value) => crypto.createHash("sha256").update(value).digest("hex");
+const failedScenarioVerdictStatus = (verdict) => verdict.status;
 const files = {
   "src/app.js": sha("export const value = 1;\n"),
   "verification/behavior.mjs": sha("assert.equal(value, 1);\n"),
@@ -40,6 +41,11 @@ const base = {
     command: "node verification/behavior.mjs",
     verified_by: "beacon",
   }],
+  scenarios_required: true,
+  scenarios: [
+    { id: "host-admission", binding: "issue #158", revision, environment: "dsh 0.2.3-alpha.4 (real host)", command: "dsh plugin --profile live add <tarball>", expected: "install succeeds; composed row carries the alternation", actual: "install succeeded; row present", result: "pass", artifact_hashes: [sha("web-tarball-bytes")] },
+    { id: "untested-host-refusal", binding: "issue #158", revision, environment: "dsh 0.2.2-rc.5 (real host)", command: "dsh plugin --profile live add <tarball>", expected: "incompatible-version refusal", actual: "refused", result: "pass", artifact_hashes: [] },
+  ],
   review: { result: "approve", content_revision: revision, reviewer: "spy", independent: true },
   changes,
   artifacts: [{
@@ -66,7 +72,30 @@ assert.match(markdown, /evidence\/t-018\/after\.png/);
 assert.match(markdown, /beacon/);
 assert.match(markdown, /Usage coverage: unknown/);
 assert.match(markdown, /no PR, merge, deployment or remote write is implied/);
+assert.match(markdown, /Live scenarios: REQUIRED \(2\/2 passing\)/);
+assert.match(markdown, /issue #158/);
 assert.doesNotMatch(markdown, /pr_url|deployment_url|merged_at/, "the receipt does not fabricate delivery-side facts");
+
+// Issue #158: required live scenarios gate the verdict.
+const noScenarios = structuredClone(receipt);
+noScenarios.scenarios = [];
+const noScenarioVerdict = evaluateDeliveryReceipt(noScenarios);
+assert.equal(noScenarioVerdict.status, "incomplete");
+assert.match(noScenarioVerdict.reason, /required live scenarios are missing/);
+
+const failedScenario = structuredClone(receipt);
+failedScenario.scenarios[1].result = "fail";
+const failedVerdict = evaluateDeliveryReceipt(failedScenario);
+assert.equal(failedScenarioVerdictStatus(failedVerdict), "incomplete", "a failed required scenario blocks verified-local");
+assert.match(failedVerdict.reason, /untested-host-refusal is fail/);
+
+const skippedScenario = structuredClone(receipt);
+skippedScenario.scenarios[0].result = "skipped";
+assert.match(evaluateDeliveryReceipt(skippedScenario).reason, /host-admission is skipped/);
+
+const unboundScenario = structuredClone(receipt);
+unboundScenario.scenarios[0].revision = null;
+assert.match(evaluateDeliveryReceipt(unboundScenario).reason, /does not record its revision/);
 
 const stale = evaluateDeliveryReceipt(receipt, { observedContentRevision: changedRevision });
 assert.equal(stale.status, "incomplete");
