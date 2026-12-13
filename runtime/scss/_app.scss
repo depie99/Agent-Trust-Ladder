@@ -67,12 +67,16 @@ html.side-collapsed .sidebottom{padding-inline:0}
 // Browser shell only: the header layout keys off the MAIN PANEL's inline
 // width, not the viewport — the sidebar (229px expanded, 60px collapsed)
 // makes the same viewport width behave differently, so a media query fires at
-// the wrong time and the three-zone topbar grid starves (#161). .main is an
-// inline-size container; the default header wraps and the named container
-// query further down restores the single row. The plugin hides #searchBtn and
-// owns a flex header, so the container and its query must not leak into the
-// plugin context.
-html:not([data-atl-context="plugin"]) .main{container-type:inline-size;container-name:cp-shell}
+// the wrong time and the three-zone topbar grid starves (#161). The topbar's
+// own wrapper is the named inline-size container: it is exactly the panel's
+// width, and because container-type implies layout containment, scoping it to
+// the header region keeps position:fixed overlays elsewhere in the panel
+// (pending-updates pill, mobile studio settings) anchored to the viewport —
+// .main grows past 100vh on long pages and must not capture them. The default
+// header wraps and the named container query further down restores the single
+// row. The plugin hides #searchBtn and owns a flex header, so the container
+// and its query must not leak into the plugin context.
+html:not([data-atl-context="plugin"]) .topbar-anchor{container-type:inline-size;container-name:cp-shell}
 .topbar{height:54px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
 // #105: RTL reflow collapsed "+ New task" to one word per line — topbar
 // action labels stay on a single line in both directions.
@@ -816,7 +820,7 @@ textarea.input{resize:vertical;min-height:110px}
 // and actions share the first row (the actions cluster hugs the inline end,
 // wrapping among themselves as a last resort), the search field takes a full
 // row, and every label stays single-line. Because the switch keys off the
-// .main container declared above, the sidebar state cannot desynchronize it
+// .topbar-anchor container declared above, the sidebar state cannot desynchronize it
 // from the space the header actually has (#161).
 html:not([data-atl-context="plugin"]) .topbar{display:flex;flex-wrap:wrap;height:auto;min-height:54px;row-gap:8px;padding:8px 12px}
 html:not([data-atl-context="plugin"]) .topbar .row:first-child{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap}
