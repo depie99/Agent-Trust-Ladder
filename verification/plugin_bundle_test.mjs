@@ -7,6 +7,7 @@ import { sharedContent, dependencyContent, verifyPluginRelease } from '../runtim
 import { spawn, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { buildPlugins } from '../scripts/build-plugins.mjs';
+import { dshEnginesRange, readRelease } from '../dsh/packaging/host-range.mjs';
 
 // Issue #34: daemons stop explicitly through the bundle's own runtime, never
 // by unloading the host session that started them.
@@ -266,6 +267,10 @@ try {
   console.log('PASS: extracted package model selection, plan generation, review and recovery API regression');
   const pkg = JSON.parse(fs.readFileSync(path.join(installed, 'package.json')));
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
+  // Issue #158: the shipped manifest carries the exact tested-hosts
+  // alternation, not a window — a window would admit untested prereleases of
+  // the next line under the host's includePrerelease:true evaluation.
+  assert.equal(pkg.engines.dsh, dshEnginesRange(readRelease()), 'the bundle manifest must ship the exact tested-hosts alternation');
   const definitions = new Map();
   const adapter = await import(pathToFileURL(path.join(installed, 'plugins', 'deepseek.mjs')));
   // The DSH JSON Schema subset is stricter than MCP; model schemas must be

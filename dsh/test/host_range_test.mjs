@@ -4,10 +4,20 @@
 // The cross-check against the HOST'S OWN semver evaluation lives in
 // dsh/test/monotonic_guard_test.mjs (it needs DSH_HOST_DIR).
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { admitsHost, dshEnginesRange, nextBuildAfter, readRelease, supportedHosts, validateRelease } from "../packaging/host-range.mjs";
 
 const release = readRelease();
+
+test("the root package.json engines.dsh is the same exact alternation (issue #158)", () => {
+  // package.json is static, so its range must be updated in lockstep with
+  // release/version.json; a stale window here admits untested prereleases
+  // exactly as the bundle window did.
+  const root = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  assert.equal(root.engines?.dsh, dshEnginesRange(release), "root engines.dsh must equal the tested-hosts alternation; update it together with release/version.json");
+});
 
 test("release/version.json declares a non-empty, unique hosts list including host", () => {
   const hosts = validateRelease(release);
