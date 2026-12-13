@@ -676,6 +676,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/e2e/dsh_zero_to_hero_journey.mjs](../verification/e2e/dsh_zero_to_hero_journey.mjs) | DSH zero-to-hero journey — live end-to-end proof of the ATL plugin inside a |
 | [verification/e2e/fake-provider.mjs](../verification/e2e/fake-provider.mjs) | fake provider: source/configuration for its containing feature. |
 | [verification/e2e/full_operation_test.mjs](../verification/e2e/full_operation_test.mjs) | Executable regression check for full operation. |
+| [verification/e2e/plugin_issue158_user_acts_test.mjs](../verification/e2e/plugin_issue158_user_acts_test.mjs) | Executable regression check for plugin issue158 user acts. |
 | [verification/e2e/real_provider_smoke_test.mjs](../verification/e2e/real_provider_smoke_test.mjs) | Executable regression check for real provider smoke. |
 | [verification/e2e/report.mjs](../verification/e2e/report.mjs) | report: source/configuration for its containing feature. |
 | [verification/e2e/scenario-schema.json](../verification/e2e/scenario-schema.json) | scenario schema: source/configuration for its containing feature. |
