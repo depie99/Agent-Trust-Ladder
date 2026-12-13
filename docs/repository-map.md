@@ -601,7 +601,7 @@ Agent instruction contracts, references, assets, and executable helpers.
 | [skills/atl/references/skill-catalog.md](../skills/atl/references/skill-catalog.md) | Supporting reference for its parent skill; read when that contract requires it. |
 | [skills/atl/scripts/azure-intake.mjs](../skills/atl/scripts/azure-intake.mjs) | azure intake: source/configuration for its containing feature. |
 | [skills/atl/scripts/batch-runner.mjs](../skills/atl/scripts/batch-runner.mjs) | Shared sequential batch state machine. Runtime and skills-only hosts use the |
-| [skills/atl/scripts/developer-delivery.mjs](../skills/atl/scripts/developer-delivery.mjs) | developer delivery: source/configuration for its containing feature. |
+| [skills/atl/scripts/developer-delivery.mjs](../skills/atl/scripts/developer-delivery.mjs) | Issue #158 directive: live scenarios bound to the delivery. result is |
 | [skills/atl/scripts/operational-memory.mjs](../skills/atl/scripts/operational-memory.mjs) | Portable operational memory for the skills-only surface. The Control Plane |
 | [skills/atl/scripts/outcome-economics.mjs](../skills/atl/scripts/outcome-economics.mjs) | Portable outcome economics for the skills-only surface. The Control Plane |
 | [skills/atl/scripts/project-verifier.mjs](../skills/atl/scripts/project-verifier.mjs) | project verifier: source/configuration for its containing feature. |
@@ -784,6 +784,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/planning_model_selection_test.mjs](../verification/planning_model_selection_test.mjs) | Executable regression check for planning model selection. |
 | [verification/plugin_bundle_test.mjs](../verification/plugin_bundle_test.mjs) | Executable regression check for plugin bundle. |
 | [verification/plugin_connect_test.mjs](../verification/plugin_connect_test.mjs) | Executable regression check for plugin connect. |
+| [verification/plugin_dsh_live_install_test.mjs](../verification/plugin_dsh_live_install_test.mjs) | Executable regression check for plugin dsh live install. |
 | [verification/plugin_host_approvals_test.mjs](../verification/plugin_host_approvals_test.mjs) | Executable regression check for plugin host approvals. |
 | [verification/plugin_host_provider_test.mjs](../verification/plugin_host_provider_test.mjs) | Executable regression check for plugin host provider. |
 | [verification/plugin_native_panel_test.mjs](../verification/plugin_native_panel_test.mjs) | Executable regression check for plugin native panel. |
@@ -995,7 +996,10 @@ Continuous verification, Pages deployment, and package publishing.
 
 | File | Purpose |
 |---|---|
+| [.github/ISSUE_TEMPLATE/acceptance-and-live-reproduction.md](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/ISSUE_TEMPLATE/acceptance-and-live-reproduction.md) | acceptance and live reproduction: source/configuration for its containing feature. |
+| [.github/PULL_REQUEST_TEMPLATE.md](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/PULL_REQUEST_TEMPLATE.md) | PULL REQUEST TEMPLATE: source/configuration for its containing feature. |
 | [.github/workflows/agent-text.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/agent-text.yml) | Dependency-free: this job installs nothing. The checks are pure Node builtins so they. |
+| [.github/workflows/atl-live-scenarios.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/atl-live-scenarios.yml) | ATL live scenarios (issue #158 directive): every PR runs its affected live. |
 | [.github/workflows/data-guard.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/data-guard.yml) | data guard: source/configuration for its containing feature. |
 | [.github/workflows/deploy-pages.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/deploy-pages.yml) | deploy pages: source/configuration for its containing feature. |
 | [.github/workflows/docs-verify.yml](https://github.com/depie99/Agent-Trust-Ladder/blob/main/.github/workflows/docs-verify.yml) | docs verify: source/configuration for its containing feature. |
