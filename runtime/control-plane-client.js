@@ -4666,6 +4666,16 @@ ${provider.ready ? "" : `<div class="muted tiny" style="margin-top:4px">${escape
     if (value === "toggle-locale") {
       locale = locale === "fa-IR" ? "en-US" : "fa-IR";
       try { localStorage.setItem(scopedStorageKey("atl-cp-lang"), locale); } catch { /* private browsing */ }
+      // Drop a stale ?lang= deep-link before the reload: the boot-time URL
+      // param re-applies itself on every load and would overwrite the saved
+      // choice, so the toggle could never move away from the linked locale.
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("lang")) {
+          url.searchParams.delete("lang");
+          window.history.replaceState(null, "", url);
+        }
+      } catch { /* keep the param if the URL API is unavailable */ }
       try { await planApi('/api/my-tasks/reviews/ensure', { locale }); } catch { /* language switch still works if the review service is unavailable */ }
       window.location.reload();
       return;
