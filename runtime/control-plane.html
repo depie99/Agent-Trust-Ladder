@@ -489,6 +489,11 @@ html.side-collapsed .sidebottom {
   min-width: 0;
 }
 
+html:not([data-atl-context=plugin]) .main {
+  container-type: inline-size;
+  container-name: cp-shell;
+}
+
 .topbar {
   height: 54px;
   border-bottom: 1px solid var(--border);
@@ -500,36 +505,6 @@ html.side-collapsed .sidebottom {
 }
 
 .topbar .btn {
-  white-space: nowrap;
-}
-
-html:not([data-atl-context=plugin]) .topbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-}
-
-html:not([data-atl-context=plugin]) .topbar .row:first-child {
-  justify-self: start;
-  min-width: 0;
-  overflow: hidden;
-}
-
-html:not([data-atl-context=plugin]) .topbar .row:last-child {
-  justify-self: end;
-  min-width: 0;
-}
-
-html:not([data-atl-context=plugin]) .topbar .cmdbar {
-  max-width: 500px;
-  min-width: 0;
-}
-
-html:not([data-atl-context=plugin]) .topbar .row:first-child > #crumb {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -4681,35 +4656,74 @@ textarea.input {
   border-block-end: 0;
 }
 
-@media (max-width: 720px) {
+html:not([data-atl-context=plugin]) .topbar {
+  display: flex;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 54px;
+  row-gap: 8px;
+  padding: 8px 12px;
+}
+
+html:not([data-atl-context=plugin]) .topbar .row:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+html:not([data-atl-context=plugin]) .topbar .row:first-child > #crumb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html:not([data-atl-context=plugin]) .topbar .row:last-child {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+}
+
+html:not([data-atl-context=plugin]) .topbar .cmdbar {
+  order: 3;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+@container cp-shell (min-width: 688px) {
   html:not([data-atl-context=plugin]) .topbar {
-    display: flex;
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 54px;
-    row-gap: 8px;
-    padding: 8px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto;
+    align-items: center;
+    height: 54px;
+    min-height: 0;
+    row-gap: 0;
+    padding: 0 16px;
   }
   html:not([data-atl-context=plugin]) .topbar .row:first-child {
-    flex: 1 1 auto;
-  }
-  html:not([data-atl-context=plugin]) .topbar .cmdbar {
-    order: 3;
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  html:not([data-atl-context=plugin]) .topbar .row:last-child {
-    margin-inline-start: auto;
-  }
-  html:not([data-atl-context=plugin]) .topbar .row:first-child {
+    flex: 0 0 auto;
+    justify-self: start;
     min-width: 0;
     overflow: hidden;
-    white-space: nowrap;
   }
   html:not([data-atl-context=plugin]) .topbar .row:first-child > #crumb {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html:not([data-atl-context=plugin]) .topbar .row:last-child {
+    flex-wrap: nowrap;
+    margin-inline-start: 0;
+    justify-self: end;
+    min-width: 0;
+  }
+  html:not([data-atl-context=plugin]) .topbar .cmdbar {
+    order: 0;
+    flex: 0 1 auto;
+    max-width: 500px;
+    min-width: 0;
   }
 }
 .diff-head {
