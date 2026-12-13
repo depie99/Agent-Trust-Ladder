@@ -1,11 +1,12 @@
 // Final zoom/reflow pass (WCAG 2.2 1.4.4 resize text, 1.4.10 reflow):
 // - Chromium zoom runs at 100/125/150/200% plus the 400% reflow check from a
-//   1280 CSS px viewport. Playwright cannot send the browser-zoom accelerator,
-//   so each zoom level renders through the same path real zoom uses:
-//   deviceScaleFactor N renders the identical CSS-px layout zoom produces
-//   (1280 window at 125% = 1024 CSS px) while rasterizing at native scale —
-//   an actual zoom run, not a viewport resize. The resulting CSS viewport is
-//   recorded for every level.
+//   1280 CSS px window. Playwright cannot send the browser-zoom accelerator,
+//   so each level reproduces what real zoom does through the device-scale
+//   render path: layout at the zoomed CSS viewport (1280 window at 125% =
+//   1024 CSS px) while rasterizing at native scale (deviceScaleFactor). This
+//   is the zoom render path, not a plain viewport resize — the runbook's
+//   manual Ctrl+Plus spot-check stays available to a human and is disclosed
+//   as such in the report. The resulting CSS viewport is recorded per level.
 // - Firefox and WebKit: the header hit-tests, one dialog (open, Escape,
 //   focus returns to the trigger), and one dense page at a desktop and a
 //   narrow width.
@@ -49,10 +50,11 @@ try {
   const running = await startControlPlaneServer(root);
   server = running.server;
 
-  // ---- Chromium: actual zoom runs (deviceScaleFactor = the zoom render path) ----
+  // ---- Chromium: zoom-equivalent runs (deviceScaleFactor = the zoom render path;
+  // the CSS viewport shrinks by the zoom factor exactly like real zoom) ----
   browser = await chromium.launch({ headless: true });
   for (const [label, dsf] of [["100%", 1], ["125%", 1.25], ["150%", 1.5], ["200%", 2], ["400%-reflow", 4]]) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dsf });
+    const context = await browser.newContext({ viewport: { width: Math.round(1280 / dsf), height: Math.round(720 / dsf) }, deviceScaleFactor: dsf });
     const page = await context.newPage();
     await page.goto(`${running.url}?lang=fa-IR`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(dir => document.documentElement.dir === dir, "rtl", { timeout: 15000 });
@@ -119,7 +121,7 @@ try {
   fs.writeFileSync(path.join(output, "zoom-reflow-report.json"), JSON.stringify(report, null, 2));
   if (failures.length) assert.fail(`zoom/reflow pass found ${failures.length} defects: ${failures.slice(0, 6).join(" | ")}`);
   const viewports = Object.entries(report.chromiumZoom).filter(([k]) => k.startsWith("100%")).map(([, v]) => v.resultingCssViewport);
-  console.log(`PASS: Chromium zoom 100/125/150/200% clean (resulting CSS viewports recorded, e.g. ${viewports[0]}px at 100%), 400% reflow from 1280 lands at ${report.chromiumZoom["400%-reflow-overview"]?.resultingCssViewport ?? "?"}px with no horizontal scroll; Firefox and WebKit header/dialog/dense-page clean in both locales on ${revision}`);
+  console.log(`PASS: Chromium zoom 100/125/150/200% clean via the device-scale render path (resulting CSS viewports recorded, e.g. ${viewports[0]}px at 100%), 400% reflow lands at ${report.chromiumZoom["400%-reflow-overview"]?.resultingCssViewport ?? "?"}px with no horizontal scroll; Firefox and WebKit header/dialog/dense-page clean in both locales on ${revision}`);
 } finally {
   if (browser) await browser.close().catch(() => {});
   if (server) { server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve)); }
