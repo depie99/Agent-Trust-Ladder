@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { EVIDENCE_QUESTIONS, openLedger } from "../lib/ledger.mjs";
+import { admitsHost, dshEnginesRange, nextBuildAfter } from "../packaging/host-range.mjs";
 const atlHost = process.env.ATL_BUILT_HOST
   ? pathToFileURL(path.resolve(process.env.ATL_BUILT_HOST))
   : new URL("../../plugins/atl-trust-host.mjs", import.meta.url);
@@ -17,7 +18,15 @@ assert.ok(process.env.DSH_HOST_DIR, "Set DSH_HOST_DIR to the pinned DSH installa
 const host = createRequire(path.resolve(process.env.DSH_HOST_DIR, "package.json"));
 const dsh = createRequire(host.resolve("@deepseek-ai/dsh/package.json"));
 const release = JSON.parse(readFileSync(new URL("../../release/version.json", import.meta.url), "utf8"));
-assert.equal(dsh("./package.json").version, release.host);
+// DSH_HOST_VERSION points the suite at a candidate host (issue #149 evidence
+// runs). It never widens the claim: an unlisted version is a warning, and the
+// shipped engines.dsh only changes through release/version.json "hosts".
+const hostVersion = process.env.DSH_HOST_VERSION || release.host;
+const listedHosts = Array.isArray(release.hosts) ? release.hosts : [release.host];
+if (!listedHosts.includes(hostVersion)) {
+  console.warn("[atl] DSH_HOST_VERSION " + hostVersion + " is not in release/version.json hosts; evidence run only, not a supported-host claim");
+}
+assert.equal(dsh("./package.json").version, hostVersion);
 const { Context } = await import(pathToFileURL(dsh.resolve("@deepseek-ai/cordis")));
 const { ToolsService } = await import(pathToFileURL(dsh.resolve("@deepseek-ai/dsh-tools")));
 const { NativeToolRegistry } = await import(pathToFileURL(dsh.resolve("@deepseek-ai/dsh-tools/pipeline")));
@@ -171,4 +180,31 @@ test("delegated mask hides native and PTC bindings and leaves a sibling intact",
   assert.equal(ptc.bindings(sibling).some((entry) => entry.name === "write"), true);
   f.ctx.emit(scopeTarget(child, child), "agent/disposed", { agent: child });
   assert.equal(ptc.bindings(child).some((entry) => entry.name === "write"), true);
+});
+
+test("engines.dsh admits exactly the tested hosts under the host's own semver", () => {
+  const semver = dsh("semver");
+  const range = dshEnginesRange(release);
+  assert.ok(range.length, "release/version.json yields a non-empty engines.dsh range");
+  for (const candidate of listedHosts) {
+    assert.ok(
+      semver.satisfies(candidate, range, { includePrerelease: true }),
+      "the shipped range admits tested host " + candidate,
+    );
+    assert.equal(
+      admitsHost(range, candidate),
+      true,
+      "the membership matcher agrees with semver for " + candidate,
+    );
+    const next = nextBuildAfter(candidate);
+    assert.equal(
+      semver.satisfies(next, range, { includePrerelease: true }),
+      false,
+      "the shipped range refuses the next build after " + candidate + " (" + next + ")",
+    );
+  }
+  // Why exact alternation and never a window (issue #149): the host evaluates
+  // ranges with includePrerelease: true, so any plain ceiling admits the next
+  // line's prereleases - "<0.3.0" admits 0.3.0-rc.1.
+  assert.equal(semver.satisfies("0.3.0-rc.1", "<0.3.0", { includePrerelease: true }), true);
 });

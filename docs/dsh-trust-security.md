@@ -101,6 +101,11 @@ node --test dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test
   dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs \
   dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
 DSH_HOST_DIR=/path/to/pinned-host node --test dsh/test/monotonic_guard_test.mjs dsh/test/auto_review_order_test.mjs
-node verification/dsh_trust_install_test.mjs   # needs the prepared alpha.4 host under .local/
+node verification/dsh_trust_install_test.mjs   # needs the prepared host under .local/ (ATL_DSH_HOST selects a candidate, default the release pin)
 npm audit --omit=dev                            # no runtime dependencies
+
+The shipped `engines.dsh` is the exact alternation of `release/version.json` "hosts" - only hosts
+whose tool-policy suites and clean-install conformance have passed. `DSH_HOST_VERSION` (suites) and
+`ATL_DSH_HOST` (clean install) run a candidate host as evidence; the claim widens only through the
+hosts list (issue #149).
 ```
