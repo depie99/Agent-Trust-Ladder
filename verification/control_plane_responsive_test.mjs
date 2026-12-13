@@ -70,13 +70,40 @@ try {
   assert.ok(draggedShare > 40, `dragging the splitter widens the conversation pane (got ${draggedShare})`);
   await page.locator('.studio-splitter').dblclick();
   assert.equal(await page.evaluate(() => document.querySelector('.studio-workspace')?.style.getPropertyValue('--studio-split')), '40', 'double-click resets the split');
-  // Planning mode controls work from the settings popover.
-  await page.locator('.studio-settings > summary').click();
-  await page.getByRole('button', { name: 'Local skeleton', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Local skeleton', exact: true }).getAttribute('aria-pressed'), 'true');
-  await page.getByRole('button', { name: 'Generate with model', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Generate with model', exact: true }).getAttribute('aria-pressed'), 'true');
-  await page.locator('.studio-settings > summary').click(); // close the popover before switching panes
+  // Planning mode controls work from the settings popover. The snapshot poll
+  // repaints the popover on a 2s cadence and replaces these nodes mid-action
+  // on slower runners (CI failed here on all three OSes before the switch to
+  // synchronous DOM clicks), so resolve each control and click it atomically
+  // in the page instead of racing the repaint through locator actions.
+  const pressPlanningMode = async (label) => {
+    const pressed = await page.evaluate(want => {
+      const summary = document.querySelector('.studio-settings > summary');
+      const details = summary?.closest('details');
+      if (details && !details.open) summary.click();
+      // the mode buttons carry their accessible name in aria-label — their
+      // text content includes the pill ("Local skeleton" + "Free"). Switching
+      // mode re-renders the composer and replaces these nodes, so the state
+      // is read back from the live DOM, not the clicked node.
+      const find = () => [...document.querySelectorAll('button[data-action^="mode:"]')].find(el => el.getAttribute('aria-label') === want);
+      const button = find();
+      if (!button) return null;
+      button.click();
+      return new Promise(resolve => {
+        const started = performance.now();
+        const tick = () => {
+          const fresh = find();
+          const state = fresh ? fresh.getAttribute('aria-pressed') : null;
+          if (state === 'true' || performance.now() - started > 1500) resolve(state);
+          else setTimeout(tick, 60);
+        };
+        tick();
+      });
+    }, label);
+    assert.equal(pressed, 'true', `the ${label} planning-mode control applies`);
+  };
+  await pressPlanningMode('Local skeleton');
+  await pressPlanningMode('Generate with model');
+  await page.evaluate(() => document.querySelector('.studio-settings > summary')?.click()); // close the popover before switching panes
   // Mobile pane tabs: switching to Plan hides the conversation pane and back.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.locator('[data-action="studio-pane:plan"]').click();

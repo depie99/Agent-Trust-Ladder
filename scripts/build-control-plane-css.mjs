@@ -13,9 +13,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const entry = path.join(root, "runtime", "scss", "control-plane.scss");
 const htmlFile = path.join(root, "runtime", "control-plane.html");
 
-// The html declares <meta charset="utf-8">, so the @charset rule sass emits
-// for the ☼/☾ glyph content is dropped (it would be ignored inline anyway).
-let css = compile(entry, { sourceMap: false }).css;
+// The html declares <meta charset="utf-8">, so the stylesheet is shipped as a
+// UTF-8 document: charset:false keeps Dart Sass from emitting an @charset rule
+// (which would be meaningless inline) while the ☼/☾ glyph content stays as
+// real UTF-8 characters, and style:"compressed" minifies the single inline
+// block the app serves (the Sass sources stay readable and ordered).
+let css = compile(entry, { style: "compressed", charset: false, sourceMap: false }).css;
 css = css.replace(/^@charset "UTF-8";\n/, "");
 
 const html = fs.readFileSync(htmlFile, "utf8");

@@ -28,7 +28,14 @@
   .page-head{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:22px}
   .eyebrow{color:var(--muted);font-size:10px;letter-spacing:1.5px;font-weight:700;margin-bottom:8px}
   .page-head p{color:var(--muted);font-size:12px;margin-top:8px}
-  .actions{display:flex;gap:8px;align-items:center}
+  // #route-matrix audit, 768px viewport with the sidebar expanded: the four
+  // page-head actions ("Watch settings", "Assigned reviews", "Check all
+  // access", "+ Add source") need ~564px, but the panel next to the sidebar
+  // offers ~583px total, so the row spilled 170px past the document edge —
+  // the viewport media query below stacks these buttons only below 760px,
+  // which cannot see the panel's actual width. Wrapping here is a no-op when
+  // the row fits and breaks it onto two lines exactly when it cannot.
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .source-section{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);margin-bottom:22px}
   .section-head{padding:21px 22px 17px;display:flex;justify-content:space-between;align-items:center;gap:12px}
   .title-line{display:flex;gap:9px;align-items:center}

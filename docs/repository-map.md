@@ -649,11 +649,14 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/control_plane_page_reload_test.mjs](../verification/control_plane_page_reload_test.mjs) | Executable regression check for control plane page reload. |
 | [verification/control_plane_plugin_ui_test.mjs](../verification/control_plane_plugin_ui_test.mjs) | Executable regression check for control plane plugin ui. |
 | [verification/control_plane_responsive_test.mjs](../verification/control_plane_responsive_test.mjs) | Executable regression check for control plane responsive. |
+| [verification/control_plane_route_matrix_test.mjs](../verification/control_plane_route_matrix_test.mjs) | Executable regression check for control plane route matrix. |
 | [verification/control_plane_server_test.mjs](../verification/control_plane_server_test.mjs) | Executable regression check for control plane server. |
 | [verification/control_plane_shipped_archive_test.mjs](../verification/control_plane_shipped_archive_test.mjs) | Executable regression check for control plane shipped archive. |
 | [verification/control_plane_task_run_test.mjs](../verification/control_plane_task_run_test.mjs) | Executable regression check for control plane task run. |
+| [verification/control_plane_zoom_reflow_test.mjs](../verification/control_plane_zoom_reflow_test.mjs) | Executable regression check for control plane zoom reflow. |
 | [verification/control_room_test.mjs](../verification/control_room_test.mjs) | Executable regression check for control room. |
 | [verification/control_room_ui_test.mjs](../verification/control_room_ui_test.mjs) | Executable regression check for control room ui. |
+| [verification/css_minify_parity_test.mjs](../verification/css_minify_parity_test.mjs) | Executable regression check for css minify parity. |
 | [verification/daemon_race_test.mjs](../verification/daemon_race_test.mjs) | Executable regression check for daemon race. |
 | [verification/daemon_test.mjs](../verification/daemon_test.mjs) | Executable regression check for daemon. |
 | [verification/dashboard_test.mjs](../verification/dashboard_test.mjs) | Executable regression check for dashboard. |

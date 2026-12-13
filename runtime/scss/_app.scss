@@ -64,21 +64,29 @@ html.side-collapsed .provider-manager span:not(.avatar){display:none}
 html.side-collapsed .sidebottom{padding-inline:0}
 
 .main{flex:1;min-width:0}
+// Browser shell only: the header layout keys off the MAIN PANEL's inline
+// width, not the viewport — the sidebar (229px expanded, 60px collapsed)
+// makes the same viewport width behave differently, so a media query fires at
+// the wrong time and the three-zone topbar grid starves (#161). The topbar's
+// own wrapper is the named inline-size container: it is exactly the panel's
+// width, and because container-type implies layout containment, scoping it to
+// the header region keeps position:fixed overlays elsewhere in the panel
+// (pending-updates pill, mobile studio settings) anchored to the viewport —
+// .main grows past 100vh on long pages and must not capture them. The default
+// header wraps and the named container query further down restores the single
+// row. The plugin hides #searchBtn and owns a flex header, so the container
+// and its query must not leak into the plugin context.
+html:not([data-atl-context="plugin"]) .topbar-anchor{container-type:inline-size;container-name:cp-shell}
 .topbar{height:54px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
 // #105: RTL reflow collapsed "+ New task" to one word per line — topbar
 // action labels stay on a single line in both directions.
 .topbar .btn{white-space:nowrap}
-// Browser shell only: the command bar sits between context (crumb) and
-// actions. The plugin hides #searchBtn and owns a flex header, so the grid
-// and its three zones must not leak into the plugin context.
-html:not([data-atl-context="plugin"]) .topbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,500px) minmax(0,1fr);align-items:center;gap:14px}
-html:not([data-atl-context="plugin"]) .topbar .row:first-child{justify-self:start;min-width:0}
-html:not([data-atl-context="plugin"]) .topbar .row:last-child{justify-self:end}
 .cmdbar{display:flex;align-items:center;gap:9px;width:100%;height:34px;padding:0 6px 0 11px;background:var(--field-bg);border:1px solid var(--border);border-radius:8px;color:var(--faint);font-size:12.5px;text-align:start}
 .cmdbar:hover{border-color:var(--accent-edge);color:var(--muted)}
 .cmdbar svg{width:15px;height:15px;flex:none}
 .cmdbar .grow{flex:1}
 .cmdbar .key{color:var(--accent);border-color:var(--accent-edge);background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:700}
+.cmdbar .cmdbar-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1100px){html:not([data-atl-context="plugin"]) .topbar .cmdbar-label{display:none}}
 @media(max-width:720px){html:not([data-atl-context="plugin"]) .topbar .cmdbar .key{display:none}}
 .row{display:flex;gap:10px;align-items:center}
@@ -149,7 +157,7 @@ textarea.input{resize:vertical;min-height:110px}
 .field{margin-bottom:15px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .flow{display:flex;gap:6px;flex-wrap:wrap}
-.step{padding:9px;border:1px solid var(--field-edge);border-radius:6px;font-size:11px;color:var(--step-ink)}
+.step{padding:9px;border:1px solid var(--field-edge);border-radius:6px;font-size:11px;color:var(--step-ink);white-space:nowrap}
 .step.current{color:var(--accent);border-color:var(--step-on-edge);background:var(--step-on-bg)}
 
 .terminal{background:var(--term-bg);border-radius:8px;border:1px solid var(--term-edge);color:var(--term-ink);padding:15px;min-height:250px;max-height:350px;overflow:auto;white-space:pre-wrap;line-height:1.75}
@@ -568,7 +576,13 @@ textarea.input{resize:vertical;min-height:110px}
 @media(max-width:980px){.studio-layout.twocol{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){.studio-step-card .grid.two{grid-template-columns:minmax(0,1fr)}.studio-step-card .row.between{flex-wrap:wrap}}
 @media(max-width:450px){.studio-mode-switch .tasks-seg-btn{font-size:12px;padding:7px 4px}.studio-step-card.pad{padding:14px}}
-@media(max-width:600px){.pagehead{flex-direction:column;align-items:stretch;gap:12px}.pagehead>.bar{width:100%}.pagehead>.bar .btn{flex:1;min-width:0;white-space:normal}}
+// #route-matrix audit, 320px: `min-width:0` let a squeezed action button
+// ("+ Register repository" on the Repositories KPI bar) shrink below its
+// min-content, so the word "repository" escaped the button's border box and
+// created document-level scroll overflow (the 0% flex-basis made the item
+// always "fit" its line, defeating flex-wrap). min-content floors the button
+// and forces the wrap instead; equal-grow sizing on shared lines is unchanged.
+@media(max-width:600px){.pagehead{flex-direction:column;align-items:stretch;gap:12px}.pagehead>.bar{width:100%}.pagehead>.bar .btn{flex:1 1 0%;min-width:min-content;white-space:normal}}
 .studio-mode-box{background:var(--raised);border:1px solid var(--border);border-radius:9px;padding:14px;margin-top:12px}
 .studio-mode-box .row.between{align-items:center}
 .studio-mode-box .task-sec-card{border:1px solid var(--border);border-radius:8px;padding:10px 12px}
@@ -802,13 +816,32 @@ textarea.input{resize:vertical;min-height:110px}
 // The three-zone topbar grid squeezed the action buttons until their labels
 // wrapped into tall blobs that broke out of the 54px header (the "+ New task"
 // button escaped the page top), and the crumb row wrapped letter-by-letter.
-@media(max-width:720px){
-  html:not([data-atl-context="plugin"]) .topbar{display:flex;flex-wrap:wrap;height:auto;min-height:54px;row-gap:8px;padding:8px 12px}
-  html:not([data-atl-context="plugin"]) .topbar .row:first-child{flex:1 1 auto}
-  html:not([data-atl-context="plugin"]) .topbar .cmdbar{order:3;flex:1 1 100%;min-width:0}
-  html:not([data-atl-context="plugin"]) .topbar .row:last-child{margin-inline-start:auto}
-  html:not([data-atl-context="plugin"]) .topbar .row:first-child{min-width:0;overflow:hidden;white-space:nowrap}
-  html:not([data-atl-context="plugin"]) .topbar .row:first-child > #crumb{min-width:0;overflow:hidden;text-overflow:ellipsis}
+// Below the container threshold the header therefore wraps by default: crumb
+// and actions share the first row (the actions cluster hugs the inline end,
+// wrapping among themselves as a last resort), the search field takes a full
+// row, and every label stays single-line. Because the switch keys off the
+// .topbar-anchor container declared above, the sidebar state cannot desynchronize it
+// from the space the header actually has (#161).
+html:not([data-atl-context="plugin"]) .topbar{display:flex;flex-wrap:wrap;height:auto;min-height:54px;row-gap:8px;padding:8px 12px}
+html:not([data-atl-context="plugin"]) .topbar .row:first-child{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap}
+html:not([data-atl-context="plugin"]) .topbar .row:first-child > #crumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:not([data-atl-context="plugin"]) .topbar .row:last-child{margin-inline-start:auto;flex-wrap:wrap}
+html:not([data-atl-context="plugin"]) .topbar .cmdbar{order:3;flex:1 1 100%;min-width:0;max-width:none}
+// Single row: once the panel can hold it, restore the three-zone grid — the
+// actions column takes exactly its content width, the command bar flexes
+// between a 200px floor and its 500px cap, and both the command-bar label and
+// the crumb ellipsize instead of overlapping or wrapping mid-phrase. The
+// threshold is the widest measured action group in either locale (284px in
+// fa-IR) plus a 120px usable crumb, the 200px search floor, both 14px grid
+// gaps, and 16px inline padding — 664px rounded up to the 4px spacing scale
+// (688px). Defaults above stay earlier in the file so these rules win the
+// cascade whenever the query matches.
+@container cp-shell (min-width: 688px){
+  html:not([data-atl-context="plugin"]) .topbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,1fr) auto;align-items:center;height:54px;min-height:0;row-gap:0;padding:0 16px}
+  html:not([data-atl-context="plugin"]) .topbar .row:first-child{flex:0 0 auto;justify-self:start;min-width:0;overflow:hidden}
+  html:not([data-atl-context="plugin"]) .topbar .row:first-child > #crumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html:not([data-atl-context="plugin"]) .topbar .row:last-child{flex-wrap:nowrap;margin-inline-start:0;justify-self:end;min-width:0}
+  html:not([data-atl-context="plugin"]) .topbar .cmdbar{order:0;flex:0 1 auto;max-width:500px;min-width:0}
 }
 
 // ---------- Developer-grade diff view (task Changes tab) ----------
