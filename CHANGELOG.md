@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — @depie99/atl-plugin 0.6.28 / root @depie99/atl 0.2.0 (issue #158)
+- The Control Plane plugin bundle and the root package no longer declare a window for DSH hosts.
+  The plugin's `engines.dsh` is now the exact tested-hosts alternation
+  (`0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1`), derived at build time from
+  `release/version.json`; the root TUI package declares its own evidence-backed list
+  (`0.2.3-alpha.3 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1`) because the dsh-TUI surface has a
+  separate live-check history. Under the host's `includePrerelease: true` evaluation the old windows
+  admitted untested `0.3.0` prereleases — and the root window's refusal of `0.3.0-rc.1` blocked a
+  tested host. Behavior change: DSH `0.2.3-alpha.3` is no longer admitted by the WEB PLUGIN (it was
+  never tested there); the TUI retains it pending its live acceptance run. Both manifests are
+  drift-guarded by tests, and the live install scenarios run on real hosts through the real install
+  path (`verification/plugin_dsh_live_install_test.mjs`, CI job "ATL live scenarios").
+
 ## 0.10.1 — 2026-12-12
 - The host range is a tested range, not a claim (#149): `engines.dsh` is now the exact alternation
   of `release/version.json` "hosts" — `0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1` — grown only
