@@ -21,6 +21,7 @@ Work is implemented — this session or someone else's. Also after applying fixe
 
 2. **Run them in the stated environment.** Generated tests are hypotheses until they have run. Never report a check as passing unless it ran here, now.
 3. **Observe acceptance examples** from the spec as actual behavior, where possible.
+3b. **Bind every live scenario** to its issue or PR, exact revision, environment (surface + version), command, expected and actual result, and artifact hashes. A change that crosses a runtime, packaging, deployment, or compatibility boundary without its executed live scenarios (positive paths, failure paths, state transitions, compatibility boundaries) yields a **conditionally valid** verdict at best — never complete. Historical receipts stay readable but require fresh evidence before reuse.
 4. **Produce `evidence.md`** — packet plus verdict:
 
 ~~~markdown

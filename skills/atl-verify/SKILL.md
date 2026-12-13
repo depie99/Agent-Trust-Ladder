@@ -10,6 +10,7 @@ This is the independently invocable `verify` workflow from Agent Trust Ladder. R
 ## Shared contract
 
 - Discover repository instructions, protected work, and real verification commands before acting; never invent a command.
+- Live scenario evidence is mandatory: issues start from observable acceptance criteria and an executed reproduction or baseline journey on the real surface; PRs run their affected live scenarios (positive paths, failure paths, state transitions, compatibility boundaries) before review — missing, stale, skipped, or failing required evidence blocks verification.
 - Preserve the user's scope and authority. Passing evidence cannot approve intent, expand scope, or authorize merge, deploy, publication, spending, production access, or irreversible actions.
 - Mark consequential unknowns `OPEN` and unverified claims `ASSUMPTION (source)`; do not silently turn either into behavior.
 - Never hide a failure, weaken a meaningful check for green, overwrite unrelated work, or claim a verifier ran when it did not.
@@ -42,6 +43,7 @@ Work is implemented — this session or someone else's. Also after applying fixe
 
 2. **Run them in the stated environment.** Generated tests are hypotheses until they have run. Never report a check as passing unless it ran here, now.
 3. **Observe acceptance examples** from the spec as actual behavior, where possible.
+3b. **Bind every live scenario** to its issue or PR, exact revision, environment (surface + version), command, expected and actual result, and artifact hashes. A change that crosses a runtime, packaging, deployment, or compatibility boundary without its executed live scenarios (positive paths, failure paths, state transitions, compatibility boundaries) yields a **conditionally valid** verdict at best — never complete. Historical receipts stay readable but require fresh evidence before reuse.
 4. **Produce `evidence.md`** — packet plus verdict:
 
 ~~~markdown
