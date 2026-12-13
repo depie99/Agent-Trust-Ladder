@@ -84,7 +84,11 @@ export function buildPlugins({ out = path.join(root, 'dist', 'plugins'), targets
       pkg.main = './plugins/deepseek.mjs';
       pkg.exports = { '.': './plugins/deepseek.mjs' };
       pkg.exports['./client'] = './plugin-ui/deepseek-client.js';
-      pkg.engines.dsh = dshEnginesRange(validateRelease(readRelease()));
+      // validateRelease returns the hosts LIST; the release object itself is
+      // what dshEnginesRange consumes.
+      const release = readRelease();
+      validateRelease(release);
+      pkg.engines.dsh = dshEnginesRange(release);
       pkg.dsh = { bundle: { patch: './cordis.patch.yml' } };
       pkg.dsh.client = { platform: 'web', inject: ['@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-plugin-manager', '@deepseek-ai/dsh-client-ui-chat', '@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-ui-session-panel', '@deepseek-ai/dsh-client-ui-sidebar-right', '@deepseek-ai/dsh-client-ui-workspace'] };
       fs.writeFileSync(path.join(dest, 'cordis.patch.yml'), '- insert:\n    - id: agent-trust-ladder\n      name: "@depie99/atl-plugin"\n');
