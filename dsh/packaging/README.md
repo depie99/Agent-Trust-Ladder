@@ -4,7 +4,11 @@ ATL Trust records project evidence and uses it to assess earned autonomy for a t
 
 ## Install the local tarball
 
-Use DSH `0.2.3-alpha.4` and Node `^24.22.3 || >=26.13.1`. From a shell with the pinned `dsh` and `npm` on `PATH`, set `DSH_HOME` to the home you intend to use. The example uses a dedicated home and assumes the tarball is in the current directory.
+Use a DSH host inside the package's `engines.dsh` range - the exact list of tested hosts in
+Agent-Trust-Ladder's `release/version.json` (`hosts`), currently `0.2.3-alpha.4`, `0.3.0-alpha.1`
+and `0.3.0-rc.1` - and Node `^24.22.3 || >=26.13.1`. A host outside the range refuses the bundle at
+composition (`dsh: skipping profile bundle ...`). From a shell with the chosen `dsh` and `npm` on
+`PATH`, set `DSH_HOME` to the home you intend to use. The example uses a dedicated home and assumes the tarball is in the current directory.
 
 ```powershell
 $env:DSH_HOME = 'D:\AgentData\Runtimes\dsh-atl-trust-profile'

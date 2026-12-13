@@ -11,7 +11,9 @@
  *   - lib/      the dsh/lib tree the Host entry needs (ledger, lock, policy,
  *               engine, store, format, tokens);
  *   - dsh.bundle.patch -> ./cordis.patch.yml inserting the Host row
- *               { id: atl-trust, name: "@depie99/atl-trust-dsh" }.
+ *               { id: atl-trust, name: "@depie99/dsh-atl-trust" }; engines.dsh
+ *               is the exact alternation of the tested hosts
+ *               (release/version.json "hosts", see ./host-range.mjs).
  *
  * Usage (from the workspace root or from Agent-Trust-Ladder):
  *   node dsh/packaging/build-atl-trust-package.mjs [--out <dir>] [--force]
@@ -30,6 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { dshEnginesRange, validateRelease } from './host-range.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const atlRoot = path.resolve(here, '../..');
@@ -38,6 +41,9 @@ const requireFromAtl = createRequire(path.join(atlRoot, 'package.json'));
 const esbuild = requireFromAtl('esbuild');
 
 const RELEASE = JSON.parse(fs.readFileSync(path.join(atlRoot, 'release/version.json'), 'utf8'));
+// The engines.dsh range only admits hosts with recorded evidence (issue #149);
+// a manifest without a valid hosts list must fail the build, not ship a claim.
+validateRelease(RELEASE);
 export const PACKAGE_NAME = '@depie99/dsh-atl-trust';
 export const PACKAGE_VERSION = RELEASE.plugin;
 export const HOST_ROW_ID = 'atl-trust';
@@ -155,7 +161,7 @@ export function buildPackage(options) {
       './client': './client.js',
       './selectors': './dsh/web/selectors.mjs',
     },
-    engines: { node: RELEASE.node, dsh: '>=' + RELEASE.host + ' <0.2.3-alpha.5' },
+    engines: { node: RELEASE.node, dsh: dshEnginesRange(RELEASE) },
     dsh: {
       bundle: { patch: './cordis.patch.yml' },
       client: {
