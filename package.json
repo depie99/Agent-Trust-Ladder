@@ -73,7 +73,7 @@
   ],
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.3-alpha.3 <0.3.0"
+    "dsh": "0.2.3-alpha.3 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
@@ -88,7 +88,8 @@
     "playwright": "^1.64.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sass": "^1.106.1"
+    "sass": "^1.106.1",
+    "semver": "^7.6.0"
   },
   "license": "MIT",
   "keywords": [

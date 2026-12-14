@@ -24,7 +24,8 @@ Keep the receipt as JSON next to its evidence. At minimum it contains:
 - `findings` with stable IDs, severity, status, affected requirement/path, evidence and disposition;
 - `decisions` with the finding they address, the outcome, an authorized actor and a reason;
 - `artifacts` with a locator, SHA-256 when available, availability and attribution to the actor that produced them;
-- explicit host capabilities and usage coverage.
+- explicit host capabilities and usage coverage;
+- `scenarios` (issue #158 directive): live scenario rows bound to their issue or PR — `id`, `binding`, exact `revision`, `environment` (surface + version), `command`, `expected`, `actual`, `result` (`pass` | `fail` | `skipped`) and `artifact_hashes`. When the receipt declares `scenarios_required` (compatibility, packaging, deployment or host-boundary changes), a missing, skipped or failing scenario keeps the verdict out of `verified-local`.
 
 A Git commit alone is not content identity: admitted dirty and untracked files are part of the manifest. Any changed included file, check or policy makes affected evidence stale. Missing evidence never means pass. Unknown token usage is recorded as `unknown`.
 

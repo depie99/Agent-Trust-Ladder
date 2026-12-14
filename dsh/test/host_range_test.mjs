@@ -1,13 +1,34 @@
-// engines.dsh range contract (issue #149): the shipped range is the exact
-// alternation of the hosts recorded in release/version.json, with no window
-// operators, and the membership matcher agrees with plain semver intuition.
-// The cross-check against the HOST'S OWN semver evaluation lives in
-// dsh/test/monotonic_guard_test.mjs (it needs DSH_HOST_DIR).
+// engines.dsh range contract (issues #149 and #158): the shipped ranges are
+// the exact alternations of the host lists recorded in release/version.json —
+// "hosts" for the web plugin and trust bundle, "tuiHosts" for the root
+// dsh-TUI bundle — with no window operators, and the membership matcher
+// agrees with plain semver intuition. The cross-check against the HOST'S OWN
+// semver evaluation lives in dsh/test/monotonic_guard_test.mjs (it needs
+// DSH_HOST_DIR).
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
-import { admitsHost, dshEnginesRange, nextBuildAfter, readRelease, supportedHosts, validateRelease } from "../packaging/host-range.mjs";
+import { admitsHost, dshEnginesRange, nextBuildAfter, readRelease, supportedTuiHosts, supportedHosts, tuiEnginesRange, validateRelease } from "../packaging/host-range.mjs";
 
 const release = readRelease();
+
+test("the root package.json engines.dsh is the TUI-tested alternation (issue #158)", () => {
+  // The root @depie99/atl package is a dsh-TUI bundle with its own evidence
+  // list ("tuiHosts"): package.json is static, so it must be updated in
+  // lockstep with release/version.json; a stale window here admits untested
+  // prereleases exactly as the bundle window did.
+  const root = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  assert.equal(root.engines?.dsh, tuiEnginesRange(release), "root engines.dsh must equal the TUI-tested-hosts alternation; update it together with release/version.json");
+});
+
+test("tuiHosts satisfies the same exact-version contract as hosts (issue #158)", () => {
+  const tui = supportedTuiHosts(release);
+  assert.ok(tui.length >= 1, "tuiHosts must have at least one entry");
+  assert.equal(new Set(tui).size, tui.length, "tuiHosts entries are unique");
+  const tuiRange = tuiEnginesRange(release);
+  assert.ok(!/[<>^~*]/.test(tuiRange), "the TUI range admits only exact tested hosts");
+  for (const candidate of tui) assert.ok(admitsHost(tuiRange, candidate), "TUI range admits " + candidate);
+});
 
 test("release/version.json declares a non-empty, unique hosts list including host", () => {
   const hosts = validateRelease(release);

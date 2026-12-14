@@ -7,6 +7,11 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 import { sharedTrees, shipFile, shipDependencyFile, sharedContent, dependencyContent, verifyPluginRelease } from '../runtime/lib/plugin-release.mjs';
+// Issue #158: the plugin bundle's engines.dsh is the same exact tested-hosts
+// alternation the trust bundle ships (issue #149) — a plain window admits
+// untested prereleases of the next line under the host's
+// includePrerelease:true evaluation.
+import { dshEnginesRange, readRelease, validateRelease } from '../dsh/packaging/host-range.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const pluginTargets = ['codex', 'claude', 'cursor', 'deepseek', 'gemini', 'zcode', 'universal'];
@@ -79,7 +84,11 @@ export function buildPlugins({ out = path.join(root, 'dist', 'plugins'), targets
       pkg.main = './plugins/deepseek.mjs';
       pkg.exports = { '.': './plugins/deepseek.mjs' };
       pkg.exports['./client'] = './plugin-ui/deepseek-client.js';
-      pkg.engines.dsh = '>=0.2.3-alpha.3 <0.3.0';
+      // validateRelease returns the hosts LIST; the release object itself is
+      // what dshEnginesRange consumes.
+      const release = readRelease();
+      validateRelease(release);
+      pkg.engines.dsh = dshEnginesRange(release);
       pkg.dsh = { bundle: { patch: './cordis.patch.yml' } };
       pkg.dsh.client = { platform: 'web', inject: ['@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-plugin-manager', '@deepseek-ai/dsh-client-ui-chat', '@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-ui-session-panel', '@deepseek-ai/dsh-client-ui-sidebar-right', '@deepseek-ai/dsh-client-ui-workspace'] };
       fs.writeFileSync(path.join(dest, 'cordis.patch.yml'), '- insert:\n    - id: agent-trust-ladder\n      name: "@depie99/atl-plugin"\n');

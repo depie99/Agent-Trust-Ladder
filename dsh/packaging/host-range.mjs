@@ -36,6 +36,24 @@ export function dshEnginesRange(release) {
 }
 
 /**
+ * The TUI bundle's own tested hosts (issue #158): the root @depie99/atl
+ * package is a dsh-TUI bundle whose surface is exercised separately from the
+ * web plugin, so its list is recorded independently in release/version.json
+ * "tuiHosts" and may legitimately differ from "hosts" — the prior root window
+ * admitted 0.2.3-alpha.3, and the TUI keeps a host only while its live
+ * checks pass.
+ */
+export function supportedTuiHosts(release) {
+  if (Array.isArray(release.tuiHosts) && release.tuiHosts.length) return release.tuiHosts.map(String);
+  return supportedHosts(release);
+}
+
+/** The engines.dsh range for the root TUI bundle: exact alternation of the TUI-tested hosts. */
+export function tuiEnginesRange(release) {
+  return supportedTuiHosts(release).join(" || ");
+}
+
+/**
  * Does `range` admit `version`? Exact-alternation semantics: the range this
  * module produces is a list of exact versions, so admission is membership.
  * dsh/test/monotonic_guard_test.mjs cross-checks this against the host's own
@@ -75,20 +93,28 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\
 /**
  * Fail fast on a manifest that would ship an empty or untestable range:
  * every hosts entry must be an exact semantic version, unique, and "host"
- * must be a member. Returns the validated hosts list.
+ * must be a member. A "tuiHosts" list (issue #158) is held to the same
+ * contract when present. Returns the validated web hosts list.
  */
 export function validateRelease(release) {
-  const hosts = supportedHosts(release);
-  const seen = new Set();
-  for (const candidate of hosts) {
-    if (!EXACT_VERSION.test(candidate)) {
-      throw new Error("hosts entry is not an exact version: " + JSON.stringify(candidate));
-    }
-    if (seen.has(candidate)) throw new Error("hosts lists " + candidate + " twice");
-    seen.add(candidate);
-  }
-  if (typeof release.host !== "string" || !seen.has(release.host)) {
+  const hosts = validateHostList(release, "hosts", supportedHosts(release));
+  if (typeof release.host !== "string" || !hosts.includes(release.host)) {
     throw new Error("host must be a member of hosts: " + JSON.stringify(release.host));
   }
+  if (Array.isArray(release.tuiHosts) && release.tuiHosts.length) {
+    validateHostList(release, "tuiHosts", release.tuiHosts.map(String));
+  }
   return hosts;
+}
+
+function validateHostList(release, field, list) {
+  const seen = new Set();
+  for (const candidate of list) {
+    if (!EXACT_VERSION.test(candidate)) {
+      throw new Error(field + " entry is not an exact version: " + JSON.stringify(candidate));
+    }
+    if (seen.has(candidate)) throw new Error(field + " lists " + candidate + " twice");
+    seen.add(candidate);
+  }
+  return list;
 }

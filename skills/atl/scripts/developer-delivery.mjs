@@ -86,6 +86,23 @@ function normalizeArtifact(artifact) {
   };
 }
 
+// Issue #158 directive: live scenarios bound to the delivery. result is
+// "pass" | "fail" | "skipped"; a required scenario that is not "pass" blocks
+// a verified-local verdict (evaluateDeliveryReceipt).
+function normalizeScenario(scenario, index) {
+  return {
+    id: String(scenario?.id || `scenario-${index + 1}`),
+    binding: scenario?.binding || null,
+    revision: scenario?.revision || null,
+    environment: scenario?.environment || null,
+    command: scenario?.command || null,
+    expected: scenario?.expected || null,
+    actual: scenario?.actual || null,
+    result: String(scenario?.result || "skipped").toLowerCase(),
+    artifact_hashes: Array.isArray(scenario?.artifact_hashes) ? scenario.artifact_hashes.map(String) : [],
+  };
+}
+
 function closedFindingStatus(status) {
   return CLOSED_FINDINGS.has(String(status || "").toLowerCase());
 }
@@ -119,6 +136,8 @@ export function buildDeliveryReceipt(input = {}) {
       modes: sortedObject(modes),
     },
     checks: Array.isArray(input.checks) ? input.checks.map(normalizeCheck) : [],
+    scenarios_required: input.scenarios_required === true,
+    scenarios: Array.isArray(input.scenarios) ? input.scenarios.map(normalizeScenario) : [],
     review: input.review ? {
       result: input.review.result || null,
       content_revision: input.review.content_revision || null,
@@ -183,6 +202,17 @@ export function evaluateDeliveryReceipt(receipt, { observedContentRevision = nul
     .map((check) => check.id || check.check || "unnamed-check");
   if (!required.length) problems.push("no required acceptance checks");
   if (missingChecks.length) problems.push(`current complete evidence missing for: ${missingChecks.join(", ")}`);
+  // Issue #158: required live scenarios must exist and pass; a skipped or
+  // failing required scenario blocks a verified-local verdict.
+  if (receipt.scenarios_required === true) {
+    const scenarios = Array.isArray(receipt.scenarios) ? receipt.scenarios : [];
+    if (!scenarios.length) problems.push("required live scenarios are missing");
+    for (const scenario of scenarios) {
+      const id = scenario?.id || "unnamed-scenario";
+      if (scenario?.result !== "pass") problems.push(`live scenario ${id} is ${scenario?.result || "unrecorded"}`);
+      if (!scenario?.revision) problems.push(`live scenario ${id} does not record its revision`);
+    }
+  }
   const passingCheckIds = new Set(required.filter((check) => check.result === "pass" && check.coverage === "complete" && check.content_revision === contentRevision).map((check) => check.id || check.check));
   for (const finding of Array.isArray(receipt.findings) ? receipt.findings : []) {
     const id = finding?.id || "unnamed-finding";
@@ -273,7 +303,15 @@ Missing checks: ${missing}
 Unresolved blocking findings: ${verdict.blocking_findings?.join(", ") || "none"}
 Host capabilities: execution=${receipt.host?.capabilities?.execution === true}, independent_review=${receipt.host?.capabilities?.independent_review === true}, visual_observation=${receipt.host?.capabilities?.visual_observation === true}, budget_enforcement=${receipt.host?.capabilities?.budget_enforcement === true}
 Usage coverage: ${receipt.usage?.coverage || "unknown"}
+Live scenarios: ${receipt.scenarios_required === true ? `REQUIRED (${(receipt.scenarios || []).filter(s => s.result === "pass").length}/${(receipt.scenarios || []).length} passing)` : "not required for this receipt"}
 Boundary: local verification only; no PR, merge, deployment or remote write is implied.
+
+## Live scenarios
+
+| Scenario | Binding | Revision | Environment | Result | Artifacts |
+${receipt.scenarios?.length
+    ? receipt.scenarios.map(scenario => `| ${scenario.id} | ${scenario.binding || "unbound"} | ${scenario.revision || "unrecorded"} | ${scenario.environment || "unrecorded"} | ${scenario.result || "unrecorded"} | ${scenario.artifact_hashes?.length ? scenario.artifact_hashes.length + " artifact hash(es)" : "none"} |`).join("\n")
+    : "| none recorded |"}
 
 ## Acceptance evidence
 

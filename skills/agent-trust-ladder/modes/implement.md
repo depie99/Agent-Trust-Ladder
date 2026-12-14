@@ -53,4 +53,8 @@ Read `../references/project-verifier.md` when the project has an acceptance beha
 
 When a task changes an interactive surface, source edits and static tests are not sufficient evidence. Reinstall or restart the executable surface, replay the reported input against the running TUI or browser, and verify the visible target identity and route after the event. Keep renderer, hit-test, and regression tests on one geometry/state model. Record any browser or PTY interaction that was not actually replayed as `NOT OBSERVED`.
 
+## Live scenario discipline (SDD + TDD)
+
+Define the scenario rows before the fix (SDD): positive paths, failure paths, state transitions, and compatibility boundaries, each with its expected observable result. Execute the prior behavior as the red control first (TDD): the defect must make the failing rows observably fail — a green suite that never saw red proves nothing. Then repair so the failing rows turn green while adjacent rows stay green, and record each row with its revision, environment, command, expected, actual, and artifact hashes. Never merge; approval and merge are reviewer actions.
+
 For the control-plane work, read `.trust/specs/017-agentic-developer-control-plane/feedback-pattern.md` before claiming completion. Its completion rule is binding for the reported route/tab/selection defects.
