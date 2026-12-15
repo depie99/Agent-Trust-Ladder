@@ -28,8 +28,7 @@ const { apply: applyReview } = await import(pathToFileURL(dsh.resolve('@deepseek
 const { ToolExecutionPipeline } = await import(pathToFileURL(dsh.resolve('@deepseek-ai/dsh-tools/pipeline')));
 const { Context } = await import(pathToFileURL(dsh.resolve('@deepseek-ai/cordis')));
 
-function pendingCall(tool) {
-  const args = { file_path: 'app.js' };
+function pendingCall(tool, args = { file_path: 'app.js' }) {
   const block = { type: 'tool-call', id: 'one', name: tool, arguments: JSON.stringify(args) };
   const step = { turn: 1, step: 1 };
   const events = [
@@ -81,7 +80,7 @@ for (const order of ['ATL first', 'Auto review first']) {
     const pipeline = new ToolExecutionPipeline(ctx, {
       get: (name) => ({ name, description: 'fixture tool', parameters: { type: 'object' } }),
     });
-    const prepare = (name) => pipeline.prepare(pendingCall(name));
+    const prepare = (name, args) => pipeline.prepare(pendingCall(name, args));
 
     review = { risk: 'low', decision: 'allow' };
     override = 'ask';
@@ -89,16 +88,27 @@ for (const order of ['ATL first', 'Auto review first']) {
     assert.equal(held.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(held.result));
     assert.match(prompts.at(-1).displayReason.en, /Needs L3/);
     assert.equal((await prepare('read')).kind, 'dispatch');
+    // Issue #165: rc.2 ships Computer Use. The run_code-semantics cua tool takes
+    // the command tier in both composition orders, under its registered name and
+    // under the mcp__<server>__<raw> name an MCP client sees, while the read-only
+    // reference lookup stays a passthrough.
+    const cuaProgram = { code: 'inspect(1 + 1)', description: 'fixture program' };
+    const cuaHeld = await prepare('cua_run_code', cuaProgram);
+    assert.equal(cuaHeld.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(cuaHeld.result));
+    assert.match(prompts.at(-1).displayReason.en, /Needs L2 to run/);
+    const mcpCuaHeld = await prepare('mcp__cua-mcp__cua_run_code', cuaProgram);
+    assert.equal(mcpCuaHeld.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(mcpCuaHeld.result));
+    assert.equal((await prepare('cua_get_api_reference', {})).kind, 'dispatch');
 
     review = { risk: 'high', decision: 'deny', reason: 'fixture denial' };
     override = 'never';
     const denied = await prepare('read');
     assert.equal(denied.result?.error?.info?.code, 'AUTO_REVIEW_DENIED', JSON.stringify(denied.result));
-    assert.equal(prompts.length, 1, 'a hard denial never asks');
+    assert.equal(prompts.length, 3, 'a hard denial never asks');
     override = 'ask';
     const escalated = await prepare('read');
     assert.equal(escalated.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(escalated.result));
     assert.match(prompts.at(-1).reason, /fixture denial/);
-    assert.equal(reviews, 4, 'each case reached the actual reviewer');
+    assert.equal(reviews, 7, 'each case reached the actual reviewer');
   });
 }

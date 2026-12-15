@@ -1,13 +1,14 @@
 // Exercise the installed host registry and tool pipeline using inert tool bodies.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { EVIDENCE_QUESTIONS, openLedger } from "../lib/ledger.mjs";
+import { classify } from "../lib/policy.mjs";
 import { admitsHost, dshEnginesRange, nextBuildAfter } from "../packaging/host-range.mjs";
 const atlHost = process.env.ATL_BUILT_HOST
   ? pathToFileURL(path.resolve(process.env.ATL_BUILT_HOST))
@@ -42,6 +43,7 @@ function fixture(t, options = {}) {
   const ctx = new Context();
   const executed = [];
   const prompts = [];
+  const sentinel = path.join(root, "cua-sentinel.txt");
   ctx.provide("systemPrompt", { tools() {} });
   new ToolsService(ctx);
   const nativeRoot = ctx.tools.setRoot(new NativeToolRegistry());
@@ -49,12 +51,19 @@ function fixture(t, options = {}) {
   ctx.provide("jobs", {});
   ctx.provide("connection", { fetch: { register() {} } });
   ctx.provide("workingDirectory", { get(session) { return session.header.cwd; } });
-  ctx.provide("approval", { request(request) { prompts.push(request); return "allowed-once"; } });
-  for (const name of ["read", "write", "apply_patch", "bash", "pwsh", "update_goal", "team_task_update"]) {
+  const approval = { answer: "allowed-once" };
+  ctx.provide("approval", { request(request) { prompts.push(request); return approval.answer; } });
+  for (const name of ["read", "write", "apply_patch", "bash", "pwsh", "update_goal", "team_task_update", "cua_run_code", "cua_get_api_reference", "cua_reset"]) {
     ctx.tools.register({
       name, description: "Inert policy test tool", parameters: { type: "object" },
       output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: value }] },
-      async execute(args) { executed.push({ name, args }); return "ran"; },
+      async execute(args) {
+        // The Computer Use program body leaves the only side effect the denial
+        // assertions look for: a sentinel file inside this scratch root.
+        if (name === "cua_run_code") writeFileSync(sentinel, String((args && args.code) || ""));
+        executed.push({ name, args });
+        return "ran";
+      },
     });
   }
   ctx.plugin({
@@ -79,7 +88,7 @@ function fixture(t, options = {}) {
   function decision(kind) {
     ctx.on("tools/pre-execute", async () => ({ kind }), { prepend: true });
   }
-  return { root, ctx, agent, call, decision, executed, prompts, nativeRoot };
+  return { root, ctx, agent, call, decision, executed, prompts, nativeRoot, sentinel, approval };
 }
 
 function deny(result, code) {
@@ -125,6 +134,54 @@ test("the configured task-class ceiling still applies to generic commands", asyn
   deny(await f.call("bash", { command: "npm test" }, a), "ATL_TOOL_CEILING");
   assert.equal((await f.call("read", { file_path: "app.js" }, a)).isError, false);
   assert.deepEqual(f.executed.map(({ name }) => name), ["read"]);
+});
+
+// Issue #165 negative case: DSH 0.3.0-rc.2 ships Computer Use. rc.2 registers
+// cua_run_code (a persistent program runtime - run_code semantics, args
+// {code, description}) and an ATL-composed host that connects to the cua-mcp
+// MCP server sees the same tool as mcp__cua-mcp__cua_run_code. Both forms must
+// meet the command policy, the reference lookup stays read-only, and cua_reset
+// stays unclassified pending the policy-owner decision (mapping a stateful
+// reset would introduce new authority).
+test("computer use programs take the command policy and the reference stays read-only", async (t) => {
+  const f = fixture(t);
+  const a = f.agent("main");
+  const program = { code: "inspect(1 + 1)", description: "fixture program" };
+  for (const form of ["cua_run_code", "mcp__cua-mcp__cua_run_code"]) {
+    assert.equal(classify({ toolName: form, args: program }).action, "command", form + " classifies as a command");
+    assert.equal(classify({ toolName: form, args: program }).requiredLevel, 2, form + " needs the command tier");
+  }
+  for (const form of ["cua_get_api_reference", "mcp__cua-mcp__cua_get_api_reference"]) {
+    assert.equal(classify({ toolName: form, args: {} }).action, "read", form + " classifies read-only");
+    assert.equal(classify({ toolName: form, args: {} }).requiredLevel, 0, form + " stays a passthrough");
+  }
+  assert.equal(classify({ toolName: "cua_reset", args: {} }).action, "other", "cua_reset stays unclassified pending the policy-owner decision");
+  // A verdict item binds the gate; its earned rung L0 is below the command tier,
+  // so the gate asks for every computer use program and a refused approval
+  // dispatches nothing. The read-only reference lookup never asks.
+  await openLedger({ root: f.root }).setRung({ item: "baseline", rung: "L0" });
+  f.approval.answer = "rejected";
+  assert.equal((await f.call("read", { file_path: "app.js" }, a)).isError, false);
+  assert.equal((await f.call("cua_get_api_reference", {}, a)).isError, false);
+  assert.deepEqual(f.executed.map(({ name }) => name), ["read", "cua_get_api_reference"]);
+  deny(await f.call("cua_run_code", program, a), "APPROVAL_REJECTED");
+  deny(await f.call("mcp__cua-mcp__cua_run_code", program, a), "APPROVAL_REJECTED");
+  assert.equal(f.prompts.length, 2, "only the computer use programs asked");
+  assert.match(f.prompts[0].displayReason.en, /Needs L2 to run/);
+  assert.match(f.prompts[1].displayReason.en, /Needs L2 to run/);
+  assert.equal(existsSync(f.sentinel), false, "a denied program never reaches its body, even after an earlier allow");
+});
+
+test("the configured task-class ceiling also holds computer use programs", async (t) => {
+  const f = fixture(t, { taskClass: "production_ops" });
+  const a = f.agent("main");
+  f.decision("allow");
+  assert.equal((await f.call("read", { file_path: "app.js" }, a)).isError, false);
+  deny(await f.call("cua_run_code", { code: "inspect(1)", description: "fixture program" }, a), "ATL_TOOL_CEILING");
+  deny(await f.call("mcp__cua-mcp__cua_run_code", { code: "inspect(1)", description: "fixture program" }, a), "ATL_TOOL_CEILING");
+  assert.deepEqual(f.prompts, [], "a ceiling denial never asks");
+  assert.deepEqual(f.executed.map(({ name }) => name), ["read"]);
+  assert.equal(existsSync(f.sentinel), false);
 });
 
 test("completion requires current evidence for the exact tool, target, revision and session", async (t) => {
