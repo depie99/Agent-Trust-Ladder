@@ -38,7 +38,7 @@ jobs:
       - run: node verification/dsh_atl_trust_contract_test.mjs
       - run: node dsh/test/host_commands_test.mjs
       - run: node dsh/test/ui_offline_test.mjs
-      - run: node --test dsh/test/host_range_test.mjs dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs
+      - run: node --test dsh/test/host_range_test.mjs dsh/test/ledger_test.mjs dsh/test/lock_test.mjs dsh/test/engine_test.mjs dsh/test/store_test.mjs dsh/test/turn_test.mjs dsh/test/client_package_test.mjs dsh/test/tui_test.mjs dsh/test/host_plugin_test.mjs dsh/test/snapshot_latency_test.mjs
       - run: node scripts/agent-text-lint.mjs
       - run: node verification/agent_text_test.mjs
       - run: node scripts/docs-reference.mjs --check
