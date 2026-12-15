@@ -110,10 +110,9 @@ Research records also archive their record body as content-addressed raw bytes u
 
 ## Known gaps
 
-- **X (Twitter)**: no authenticated access as @sanazbaghban — monitoring
-  uses public mirrors/archives only (marked `second-hand`); bookmarks,
-  follows, and DMs are out of reach. Filling this gap needs an authenticated
-  X connection the owner has not configured yet.
+- **X (Twitter)** monitoring uses public mirrors and archives only.
+  These sources are marked `second-hand`. Private bookmarks, follows,
+  and direct messages are unavailable.
 - **YouTube transcripts**: ingestion is best-effort (caption tracks move,
   some videos have none). Failures are explicit; we never ship a fabricated
   transcript.
