@@ -40,7 +40,7 @@ import { dshEnginesRange, readRelease, tuiEnginesRange } from '../dsh/packaging/
 const GATE = 'ATL_PLUGIN_DSH_E2E';
 const OLD_WINDOW = '>=0.2.3-alpha.3 <0.3.0';
 const OLD_ROOT_WINDOW = OLD_WINDOW; // the prior root manifest window (admitted 0.2.3-alpha.3, refused 0.3.0-rc.1)
-const WEB_HOSTS = ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1']; // tested web hosts (release/version.json hosts)
+const WEB_HOSTS = ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2']; // tested web hosts (release/version.json hosts)
 const REFUSED_HOSTS = ['0.2.2-rc.5']; // published, never tested, host machinery intact
 // dsh 0.2.3-alpha.1 is BLOCKED as a host: its own dsh-app-boot imports an
 // export its resolved @deepseek-ai/cordis-plugin-loader@1.1.0 does not ship,
@@ -139,7 +139,7 @@ async function main() {
   // ---- hosts ----
   const hostRoots = (process.env.ATL_DSH_HOST_DIRS
     ? process.env.ATL_DSH_HOST_DIRS.split(';')
-    : ['dsh-alpha4', 'dsh-0.2.3-alpha.3', 'dsh-0.2.3-alpha.1', 'dsh-0.2.2-rc.5', 'dsh-0.3.0-alpha.1', 'dsh-0.3.0-rc.1'].map(name => `D:/AgentData/Runtimes/${name}`)).map(dir => path.resolve(dir));
+    : ['dsh-alpha4', 'dsh-0.2.3-alpha.3', 'dsh-0.2.3-alpha.1', 'dsh-0.2.2-rc.5', 'dsh-0.3.0-alpha.1', 'dsh-0.3.0-rc.1', 'dsh-0.3.0-rc.2'].map(name => `D:/AgentData/Runtimes/${name}`)).map(dir => path.resolve(dir));
   const hosts = hostRoots.map(dir => {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'));
     return { dir, bin: path.join(dir, 'node_modules', '@deepseek-ai', 'dsh', manifest.bin.dsh), version: manifest.version };
@@ -164,12 +164,13 @@ async function main() {
   const webHash = sha256(webTarball);
 
   // red control: same bundle content, the OLD window range
+  const webWindowPackDir = fs.mkdtempSync(path.join(scratch, 'web-window-'));
   const webManifest = JSON.parse(fs.readFileSync(path.join(webBundleDir, 'package.json'), 'utf8'));
   const priorRange = webManifest.engines.dsh;
   webManifest.engines.dsh = OLD_WINDOW;
   fs.writeFileSync(path.join(webBundleDir, 'package.json'), JSON.stringify(webManifest, null, 2) + '\n');
-  const packedWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], { cwd: webBundleDir, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
-  const windowTarball = path.join(scratch, packedWindow.filename);
+  const packedWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', webWindowPackDir], { cwd: webBundleDir, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+  const windowTarball = path.join(webWindowPackDir, packedWindow.filename);
   const windowHash = sha256(windowTarball);
   webManifest.engines.dsh = priorRange;
   fs.writeFileSync(path.join(webBundleDir, 'package.json'), JSON.stringify(webManifest, null, 2) + '\n');
@@ -186,8 +187,9 @@ async function main() {
   const rootManifest = JSON.parse(fs.readFileSync(rootManifestPath, 'utf8'));
   rootManifest.engines.dsh = OLD_ROOT_WINDOW;
   fs.writeFileSync(rootManifestPath, JSON.stringify(rootManifest, null, 2) + '\n');
-  const packedRootWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], { cwd: rootExtract, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
-  const rootWindowTarball = path.join(scratch, packedRootWindow.filename);
+  const rootWindowPackDir = fs.mkdtempSync(path.join(scratch, 'root-window-'));
+  const packedRootWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', rootWindowPackDir], { cwd: rootExtract, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+  const rootWindowTarball = path.join(rootWindowPackDir, packedRootWindow.filename);
   const rootWindowHash = sha256(rootWindowTarball);
 
   console.log(`artifacts: web ${path.basename(webTarball)} sha256=${webHash.slice(0, 12)}… | window-control sha256=${windowHash.slice(0, 12)}… | root ${path.basename(rootTarball)} sha256=${rootHash.slice(0, 12)}… | root-window-control sha256=${rootWindowHash.slice(0, 12)}…`);
@@ -354,7 +356,8 @@ async function main() {
   scenario('hostsemver.build-metadata', () => {
     const semver = require('semver');
     const webRange = dshEnginesRange(readRelease());
-    assert.equal(semver.satisfies('0.3.0-rc.2', webRange, { includePrerelease: true }), false, 'the NEXT rc after a tested host is refused');
+    assert.equal(semver.satisfies('0.3.0-rc.3', webRange, { includePrerelease: true }), false, 'the NEXT rc after a tested host is refused');
+    assert.equal(semver.satisfies('0.3.0', webRange, { includePrerelease: true }), false, 'the untested final release is refused');
     assert.equal(semver.satisfies('0.2.3-alpha.5', webRange, { includePrerelease: true }), false, 'the NEXT alpha after a tested host is refused');
     assert.equal(semver.satisfies('0.3.0-rc.1+next', webRange, { includePrerelease: true }), true, 'build metadata compares equal for a tested host (hashes, not versions, pin artifacts)');
     const tuiRange = tuiEnginesRange(readRelease());

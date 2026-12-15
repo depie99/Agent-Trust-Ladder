@@ -199,8 +199,8 @@ test("engines.dsh admits exactly the tested hosts under the host's own semver", 
     const next = nextBuildAfter(candidate);
     assert.equal(
       semver.satisfies(next, range, { includePrerelease: true }),
-      false,
-      "the shipped range refuses the next build after " + candidate + " (" + next + ")",
+      listedHosts.includes(next),
+      "the shipped range follows tested membership for the next build after " + candidate + " (" + next + ")",
     );
   }
   // Why exact alternation and never a window (issue #149): the host evaluates

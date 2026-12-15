@@ -33,14 +33,14 @@ jobs:
           set -e
           i=0
           mkdir -p "$RUNNER_TEMP/dsh-hosts"
-          for version in 0.2.3-alpha.3 0.2.3-alpha.4 0.2.2-rc.5 0.2.3-alpha.1 0.3.0-alpha.1 0.3.0-rc.1; do
+          for version in 0.2.3-alpha.3 0.2.3-alpha.4 0.2.2-rc.5 0.2.3-alpha.1 0.3.0-alpha.1 0.3.0-rc.1 0.3.0-rc.2; do
             i=$((i+1))
             dir="$RUNNER_TEMP/dsh-hosts/host-$i"
             npm install --prefix "$dir" --no-audit --no-fund "@deepseek-ai/dsh@$version"
             actual=$(node -p "JSON.parse(require('fs').readFileSync('$dir/node_modules/@deepseek-ai/dsh/package.json','utf8')).version")
             echo "host $version installed at $dir (actual $actual)"
           done
-          echo "ATL_DSH_HOST_DIRS=$RUNNER_TEMP/dsh-hosts/host-1;$RUNNER_TEMP/dsh-hosts/host-2;$RUNNER_TEMP/dsh-hosts/host-3;$RUNNER_TEMP/dsh-hosts/host-4;$RUNNER_TEMP/dsh-hosts/host-5;$RUNNER_TEMP/dsh-hosts/host-6" >> "$GITHUB_ENV"
+          echo "ATL_DSH_HOST_DIRS=$RUNNER_TEMP/dsh-hosts/host-1;$RUNNER_TEMP/dsh-hosts/host-2;$RUNNER_TEMP/dsh-hosts/host-3;$RUNNER_TEMP/dsh-hosts/host-4;$RUNNER_TEMP/dsh-hosts/host-5;$RUNNER_TEMP/dsh-hosts/host-6;$RUNNER_TEMP/dsh-hosts/host-7" >> "$GITHUB_ENV"
       - name: Run the live install scenarios
         run: node verification/plugin_dsh_live_install_test.mjs
       - name: Upload the scenario report
