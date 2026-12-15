@@ -28,19 +28,29 @@ jobs:
       - name: Install pnpm (the host's plugin install path forwards to it)
         run: npm install -g pnpm@11
       - run: npm ci
-      - name: Prepare real hosts (tested + refused + TUI candidates)
+      - name: Prepare real hosts (manifest-tested + explicit refusal/control fixtures)
         run: |
           set -e
-          i=0
+          # Positive rows derive from release/version.json (hosts ∪ tuiHosts),
+          # so the installed set can never drift from the shipped engines.dsh
+          # claim (issue #149/#165). The negative and control fixtures stay
+          # explicit: the published never-tested refusal (0.2.2-rc.5), the red
+          # control host the old window admitted (0.2.3-alpha.3), and the
+          # recorded-BLOCKED host (0.2.3-alpha.1).
+          versions=$(node -p "const r=require('./release/version.json'); JSON.stringify(Array.from(new Set([...(r.hosts||[]), ...(r.tuiHosts||[]), '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.1'])))")
           mkdir -p "$RUNNER_TEMP/dsh-hosts"
-          for version in 0.2.3-alpha.3 0.2.3-alpha.4 0.2.2-rc.5 0.2.3-alpha.1 0.3.0-alpha.1 0.3.0-rc.1; do
+          i=0
+          for version in $(node -e "for (const v of JSON.parse(process.argv[1])) console.log(v)" "$versions"); do
             i=$((i+1))
             dir="$RUNNER_TEMP/dsh-hosts/host-$i"
             npm install --prefix "$dir" --no-audit --no-fund "@deepseek-ai/dsh@$version"
             actual=$(node -p "JSON.parse(require('fs').readFileSync('$dir/node_modules/@deepseek-ai/dsh/package.json','utf8')).version")
             echo "host $version installed at $dir (actual $actual)"
           done
-          echo "ATL_DSH_HOST_DIRS=$RUNNER_TEMP/dsh-hosts/host-1;$RUNNER_TEMP/dsh-hosts/host-2;$RUNNER_TEMP/dsh-hosts/host-3;$RUNNER_TEMP/dsh-hosts/host-4;$RUNNER_TEMP/dsh-hosts/host-5;$RUNNER_TEMP/dsh-hosts/host-6" >> "$GITHUB_ENV"
+          # Collect the actual install directories (the test maps each dir to
+          # its real version from the installed manifest itself).
+          dirs=$(find "$RUNNER_TEMP/dsh-hosts" -mindepth 1 -maxdepth 1 -type d | sort | paste -sd ';' -)
+          echo "ATL_DSH_HOST_DIRS=$dirs" >> "$GITHUB_ENV"
       - name: Run the live install scenarios
         run: node verification/plugin_dsh_live_install_test.mjs
       - name: Upload the scenario report

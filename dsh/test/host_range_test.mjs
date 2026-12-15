@@ -47,7 +47,7 @@ test("engines.dsh is the exact alternation of the tested hosts and carries no wi
 test("membership refuses neighbours that a window would admit", () => {
   const range = dshEnginesRange(release);
   for (const candidate of supportedHosts(release)) {
-    assert.equal(admitsHost(range, nextBuildAfter(candidate)), false, "range refuses the next build after " + candidate);
+    assert.equal(admitsHost(range, nextBuildAfter(candidate)), supportedHosts(release).includes(nextBuildAfter(candidate)), "range follows tested membership for the next build after " + candidate);
     assert.equal(admitsHost(range, candidate + "+next"), false, "range refuses an unknown build-metadata variant of " + candidate);
   }
 });

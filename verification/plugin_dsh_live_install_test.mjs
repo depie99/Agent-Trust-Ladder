@@ -13,7 +13,12 @@
 // default to the prepared installs under D:\AgentData\Runtimes.
 //
 // Scenarios (id → acceptance row):
-//   web.admit.<version>            installed + composed + serves
+//   web.admit.<version>            installed + composed + an AUTHENTICATED ATL
+//                                  operation works end to end: token exchange,
+//                                  workspace row, panel open, control-plane
+//                                  snapshot (issue #165 remediation)
+//   web.negative.route-needs-bundle  bare profile: ATL routes absent (404),
+//                                  so the probe cannot pass without the plugin
 //   web.refuse.<version>           install refused; composition skips the row
 //   web.allowversion.<version>     exact-pair exemption persists and works
 //   web.redcontrol.window          the OLD window manifest admits an
@@ -35,18 +40,24 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 import { buildPlugins } from '../scripts/build-plugins.mjs';
-import { dshEnginesRange, readRelease, tuiEnginesRange } from '../dsh/packaging/host-range.mjs';
+import { dshEnginesRange, readRelease, supportedHosts, supportedTuiHosts, tuiEnginesRange } from '../dsh/packaging/host-range.mjs';
 
 const GATE = 'ATL_PLUGIN_DSH_E2E';
 const OLD_WINDOW = '>=0.2.3-alpha.3 <0.3.0';
 const OLD_ROOT_WINDOW = OLD_WINDOW; // the prior root manifest window (admitted 0.2.3-alpha.3, refused 0.3.0-rc.1)
-const WEB_HOSTS = ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1']; // tested web hosts (release/version.json hosts)
+// Positive rows derive from the release manifest so the matrix can never
+// drift from the shipped engines.dsh claim (issue #149/#165).
+const WEB_HOSTS = supportedHosts(readRelease()); // tested web hosts (release/version.json hosts)
+const TUI_CANDIDATES = supportedTuiHosts(readRelease()); // root TUI hosts (release/version.json tuiHosts)
+// Issue #165 required coverage: the current latest host must stay admitted and
+// its live scenario must run. Deleting 0.3.0-rc.2 from the manifest — or
+// skipping its scenario — fails verification (enforced in main()).
+const REQUIRED_WEB_HOST = '0.3.0-rc.2';
 const REFUSED_HOSTS = ['0.2.2-rc.5']; // published, never tested, host machinery intact
 // dsh 0.2.3-alpha.1 is BLOCKED as a host: its own dsh-app-boot imports an
 // export its resolved @deepseek-ai/cordis-plugin-loader@1.1.0 does not ship,
 // so every command crashes at module load (upstream packaging defect, not a
 // plugin concern). Recorded as BLOCKED, excluded from the refusal matrix.
-const TUI_CANDIDATES = ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.2.3-alpha.3']; // root TUI: prior window admitted alpha.3 — live checks decide retention
 const PLUGIN_VERSION = JSON.parse(fs.readFileSync(new URL('../.codex-plugin/plugin.json', import.meta.url), 'utf8')).version;
 
 const results = [];
@@ -99,24 +110,31 @@ async function provisionWebProfile(host, profile, port) {
   // `=` syntax: the space form leaked 'web' into the app args
   const provision = spawn(process.execPath, dshArgs(host, [profile.name, '--from-default-profile=web', '--no-open', '--port', String(port)]), { env: { ...process.env, DSH_HOME: profile.home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
+  let exitCode = null;
+  const closed = new Promise(resolve => provision.on('close', resolve));
   provision.stdout.on('data', chunk => { output += chunk; });
   provision.stderr.on('data', chunk => { output += chunk; });
+  provision.on('exit', code => { exitCode = code; });
   try {
     const deadline = Date.now() + 180000;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 500));
-      if (provision.exitCode !== null) break; // died early
+      if (exitCode !== null) {
+        await closed; // drain what the exiting process still had in flight
+        return { ok: false, detail: `provisioning exited ${exitCode}: ${output.slice(-400)}` };
+      }
       try {
         const check = await Promise.race([
           fetch(`http://127.0.0.1:${port}/`),
           new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500)),
         ]);
-        if (Number((await check).status) > 0) return { ok: true };
+        if (Number((await check).status) > 0) return { ok: true, output };
       } catch { /* not listening yet */ }
     }
     return { ok: false, detail: output.slice(-400) };
   } finally {
-    provision.kill();
+    if (exitCode === null) provision.kill();
+    await closed;
   }
 }
 
@@ -131,6 +149,15 @@ function allowVersion(host, profileName, home, pkg, pluginVersion, hostVersion, 
 }
 
 async function main() {
+  // Issue #165 required coverage is enforced BEFORE the gate: even a skipped
+  // run fails when the manifest no longer admits the required host, so
+  // deleting 0.3.0-rc.2 from release/version.json can never pass quietly.
+  const releaseManifest = readRelease();
+  if (!supportedHosts(releaseManifest).includes(REQUIRED_WEB_HOST)) {
+    console.error(`FAIL: release/version.json hosts no longer admit ${REQUIRED_WEB_HOST} — issue #165 required coverage is gone: ${JSON.stringify(supportedHosts(releaseManifest))}`);
+    process.exitCode = 1;
+    return;
+  }
   if (process.env[GATE] !== '1') {
     console.log(`SKIP: set ${GATE}=1 to run the live DSH install scenarios (real hosts, real install path)`);
     process.exit(0);
@@ -139,7 +166,7 @@ async function main() {
   // ---- hosts ----
   const hostRoots = (process.env.ATL_DSH_HOST_DIRS
     ? process.env.ATL_DSH_HOST_DIRS.split(';')
-    : ['dsh-alpha4', 'dsh-0.2.3-alpha.3', 'dsh-0.2.3-alpha.1', 'dsh-0.2.2-rc.5', 'dsh-0.3.0-alpha.1', 'dsh-0.3.0-rc.1'].map(name => `D:/AgentData/Runtimes/${name}`)).map(dir => path.resolve(dir));
+    : ['dsh-alpha4', 'dsh-0.2.3-alpha.3', 'dsh-0.2.3-alpha.1', 'dsh-0.2.2-rc.5', 'dsh-0.3.0-alpha.1', 'dsh-0.3.0-rc.1', 'dsh-0.3.0-rc.2'].map(name => `D:/AgentData/Runtimes/${name}`)).map(dir => path.resolve(dir));
   const hosts = hostRoots.map(dir => {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'));
     return { dir, bin: path.join(dir, 'node_modules', '@deepseek-ai', 'dsh', manifest.bin.dsh), version: manifest.version };
@@ -164,12 +191,13 @@ async function main() {
   const webHash = sha256(webTarball);
 
   // red control: same bundle content, the OLD window range
+  const webWindowPackDir = fs.mkdtempSync(path.join(scratch, 'web-window-'));
   const webManifest = JSON.parse(fs.readFileSync(path.join(webBundleDir, 'package.json'), 'utf8'));
   const priorRange = webManifest.engines.dsh;
   webManifest.engines.dsh = OLD_WINDOW;
   fs.writeFileSync(path.join(webBundleDir, 'package.json'), JSON.stringify(webManifest, null, 2) + '\n');
-  const packedWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], { cwd: webBundleDir, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
-  const windowTarball = path.join(scratch, packedWindow.filename);
+  const packedWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', webWindowPackDir], { cwd: webBundleDir, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+  const windowTarball = path.join(webWindowPackDir, packedWindow.filename);
   const windowHash = sha256(windowTarball);
   webManifest.engines.dsh = priorRange;
   fs.writeFileSync(path.join(webBundleDir, 'package.json'), JSON.stringify(webManifest, null, 2) + '\n');
@@ -186,8 +214,9 @@ async function main() {
   const rootManifest = JSON.parse(fs.readFileSync(rootManifestPath, 'utf8'));
   rootManifest.engines.dsh = OLD_ROOT_WINDOW;
   fs.writeFileSync(rootManifestPath, JSON.stringify(rootManifest, null, 2) + '\n');
-  const packedRootWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], { cwd: rootExtract, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
-  const rootWindowTarball = path.join(scratch, packedRootWindow.filename);
+  const rootWindowPackDir = fs.mkdtempSync(path.join(scratch, 'root-window-'));
+  const packedRootWindow = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', rootWindowPackDir], { cwd: rootExtract, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+  const rootWindowTarball = path.join(rootWindowPackDir, packedRootWindow.filename);
   const rootWindowHash = sha256(rootWindowTarball);
 
   console.log(`artifacts: web ${path.basename(webTarball)} sha256=${webHash.slice(0, 12)}… | window-control sha256=${windowHash.slice(0, 12)}… | root ${path.basename(rootTarball)} sha256=${rootHash.slice(0, 12)}… | root-window-control sha256=${rootWindowHash.slice(0, 12)}…`);
@@ -206,7 +235,80 @@ async function main() {
     return { dump, present: dump.status === 0 && dump.all.includes(needle) };
   };
 
-  // ---- positive: web plugin admitted and composed on each tested host ----
+  // ---- authenticated ATL operation helpers (issue #165 remediation) ----
+  // An HTTP answer of any status never proved the plugin works. The admit
+  // scenarios now finish with the same act a real session performs: exchange
+  // the launch token, open the project panel, and read a snapshot back from
+  // the ATL control plane daemon — asserting statuses and structures.
+
+  // The boot banner carries the entry URL with the launch token
+  // (dsh-host-authentication-token webserver/entry-url). Same banner the
+  // trust install suite parses, on every tested host.
+  const entryUrlFrom = output => {
+    const match = /dsh web:\s+(http:\/\/127\.0\.0\.1:(\d+)\/?\?token=([A-Za-z0-9_-]+))/.exec(output);
+    return match ? match[1] : null;
+  };
+
+  async function cookieFor(tokenUrl) {
+    const exchange = await fetch(tokenUrl, { redirect: 'manual' });
+    const cookie = (exchange.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie, `the token URL did not set a session cookie (status ${exchange.status})`);
+    return cookie;
+  }
+
+  // The host workspace registry has no headless create path — its GUI remote
+  // owns creation — so the scenario seeds the persisted registry with exactly
+  // the record the host's own createCanonical writes (dsh-workspace), for a
+  // disposable project directory. The host validates the registry at boot:
+  // a malformed seed fails the boot loudly, not the assertion.
+  function seedWorkspaceRegistry(home, projectDir, title) {
+    const file = path.join(home, 'storages', 'workspace.json');
+    const existing = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    const rows = (existing && existing.tables && existing.tables.workspaces) || {};
+    const order = (existing && existing.global && existing.global.workspaceIds) || [];
+    assert.ok(order.length === 0 && Object.keys(rows).length === 0, 'refusing to seed a profile whose workspace registry already holds rows');
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      unit: (existing && existing.unit) || { name: 'workspace', version: 2 },
+      global: { initialized: true, workspaceIds: [id], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: id },
+      tables: { workspaces: { [id]: { path: projectDir, title, sessionIds: [], createdAt: now, updatedAt: now } } },
+    }, null, 2) + '\n');
+    return { id, path: projectDir };
+  }
+
+  // The panel open leaves a detached per-project daemon (issue #34). Stop it
+  // the way the product does: only after health ties this pid to this project.
+  async function stopProjectDaemon(projectDir) {
+    let record = null;
+    try { record = JSON.parse(fs.readFileSync(path.join(projectDir, '.atl', 'daemon.json'), 'utf8')); } catch { return false; }
+    const pid = Number(record.pid || 0);
+    const url = `http://127.0.0.1:${record.port}/`;
+    const project = fs.realpathSync(projectDir);
+    let confirmed = false;
+    try {
+      const health = await fetch(new URL('/api/health', url), { signal: AbortSignal.timeout(2000) });
+      const body = await health.json();
+      confirmed = body && body.ok === true && Number(body.pid) === pid && body.project === project;
+    } catch { confirmed = false; }
+    if (confirmed) {
+      try { await fetch(new URL('/api/daemon/shutdown', url), { method: 'POST', signal: AbortSignal.timeout(3000) }); } catch { /* fall through to the liveness wait */ }
+    }
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      let gone = true;
+      try { process.kill(pid, 0); gone = false; } catch (error) { gone = error.code !== 'EPERM'; }
+      if (gone) break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    return confirmed;
+  }
+
+  // ---- positive: web plugin admitted, composed, and WORKING on each tested
+  // host — the acceptance act is an authenticated ATL operation on the
+  // restarted process (launch-token exchange, panel open, control-plane
+  // snapshot), never a bare "the socket answered" ----
   for (const version of WEB_HOSTS) {
     scenario(`web.admit.${version}`, async () => {
       const host = byVersion[version];
@@ -219,37 +321,116 @@ async function main() {
       assert.equal(/incompatible/i.test(add.stderr), false, 'no incompatibility on a tested host');
       // --dump-config renders only id/name for composed rows (requirements
       // appear solely in refusal stderr), so admission is proven by row
-      // presence + a serving web surface with no composition skip.
+      // presence + the authenticated operation below.
       const { present } = rowPresent(host, profile.name, profile.home, '@depie99/atl-plugin');
       assert.ok(present, 'composed profile must keep the plugin row');
-      // the served plugin UI answers on the host web surface (admission end
-      // to end) — the same port the provisioning boot used; the recreated
-      // profile's default app takes no positional arguments
+
+      // A disposable project + a seeded registry row: the panel needs a host
+      // workspace, and the registry has no headless create path.
+      const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atl-live-project-')));
+      seedWorkspaceRegistry(profile.home, projectDir, 'atl-live-install');
+
       const web = spawn(process.execPath, dshArgs(host, ['--profile', profile.name, '--no-open', '--port', String(port)]), { env: { ...process.env, DSH_HOME: profile.home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-      let stderrTail = '';
-      web.stderr.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-2000); });
+      let bootOutput = '';
+      let bootExit = null;
+      const closed = new Promise(resolve => web.on('close', resolve));
+      web.stdout.on('data', chunk => { bootOutput += chunk; });
+      web.stderr.on('data', chunk => { bootOutput += chunk; });
+      web.on('exit', code => { bootExit = code; });
       try {
         const deadline = Date.now() + 120000;
-        let served = false;
-        while (Date.now() < deadline && !served) {
+        let tokenUrl = null;
+        while (Date.now() < deadline && !tokenUrl) {
           await new Promise(resolve => setTimeout(resolve, 500));
-          try {
-            // the host answers unauthenticated requests with 401/303 — any
-            // completed HTTP response proves the socket + web stack is serving
-            const check = await Promise.race([
-              fetch(`http://127.0.0.1:${port}/`),
-              new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500)),
-            ]);
-            served = Number((await check).status) > 0;
-          } catch { /* not listening yet */ }
+          tokenUrl = entryUrlFrom(bootOutput);
+          if (bootExit !== null && !tokenUrl) {
+            throw new Error(`host exited ${bootExit} before printing its entry URL (home ${profile.home}): ${bootOutput.slice(-400)}`);
+          }
         }
-        assert.ok(served, `the host web surface serves with the plugin composed (stderr tail: ${stderrTail.slice(0, 200)})`);
-        assert.equal(/skipping profile bundle/i.test(stderrTail), false, 'no composition skip for an admitted bundle');
+        assert.ok(tokenUrl, `the host printed no entry URL within 120s (home ${profile.home}): ${bootOutput.slice(-400)}`);
+        assert.equal(/skipping profile bundle/i.test(bootOutput), false, 'no composition skip for an admitted bundle');
+
+        const cookie = await cookieFor(tokenUrl);
+        const base = tokenUrl.split('?')[0];
+
+        // The token fence: the same ATL route must refuse the anonymous caller.
+        const anonymous = await fetch(base + 'api/atl/workspaces', { redirect: 'manual' });
+        assert.equal(anonymous.status, 401, 'anonymous workspace access must require authentication');
+
+        const workspaces = await fetch(base + 'api/atl/workspaces', { headers: { cookie } });
+        const workspacesBody = await workspaces.text();
+        assert.equal(workspaces.status, 200, `authenticated workspaces route must answer 200, got ${workspaces.status} ${workspacesBody.slice(0, 200)}`);
+        const rows = (JSON.parse(workspacesBody).workspaces) || [];
+        assert.equal(rows.length, 1, 'the seeded workspace is the only registry row');
+        assert.equal(rows[0].path, projectDir, 'the registry row names the disposable project');
+
+        const open = await fetch(base + 'api/atl/open', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ project: projectDir }) });
+        const openBody = await open.json();
+        assert.equal(open.status, 200, `panel open must answer 200: ${JSON.stringify(openBody).slice(0, 200)}`);
+        assert.match(String(openBody.id), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'panel open must return a panel id');
+        assert.equal(openBody.project, projectDir, 'panel open must name the requested project');
+
+        // The snapshot rides the panel gateway to the ATL control plane daemon.
+        const snapshot = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: openBody.id, path: '/api/snapshot', method: 'GET' }) });
+        const frame = await snapshot.json();
+        assert.equal(snapshot.status, 200, `panel snapshot request must answer 200: ${JSON.stringify(frame).slice(0, 200)}`);
+        assert.equal(frame.status, 200, `the control plane answered ${frame.status} for /api/snapshot`);
+        const payload = JSON.parse(Buffer.from(frame.body, 'base64').toString('utf8'));
+        const inner = payload && payload.snapshot ? payload.snapshot : payload;
+        const records = inner && (inner.state ? inner.state.tasks : inner.tasks);
+        assert.ok(records && typeof records === 'object', 'the control plane snapshot carries the task records');
+
+        // A stale panel id must fail the probe, never serve a snapshot.
+        const bogus = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000000', path: '/api/snapshot', method: 'GET' }) });
+        assert.equal(bogus.status, 400, 'an unknown panel must be rejected by the gateway');
+        assert.equal((await bogus.json()).error, 'Panel expired. Open the project again.');
       } finally {
         web.kill();
+        await closed;
+        try { await stopProjectDaemon(projectDir); } catch { /* the idle exit owns leftovers */ }
+        try { fs.rmSync(projectDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } catch { /* temp */ }
       }
     });
   }
+
+  // ---- the probe must fail without the bundle: on a bare web profile the
+  // ATL routes do not exist (404), so an HTTP-stack-only success can never
+  // hide a missing plugin ----
+  scenario('web.negative.route-needs-bundle', async () => {
+    const version = WEB_HOSTS[WEB_HOSTS.length - 1]; // the newest tested host carries the newest API
+    const host = byVersion[version];
+    const profile = freshProfile();
+    const port = 38200 + Math.floor(Math.random() * 2000);
+    const provisioned = await provisionWebProfile(host, profile, port);
+    assert.ok(provisioned.ok, `bare web profile provisions and serves: ${provisioned.detail || 'no HTTP answer in 180s'}`);
+    // NO plugin add — the probe must discriminate on the missing plugin.
+    const web = spawn(process.execPath, dshArgs(host, ['--profile', profile.name, '--no-open', '--port', String(port)]), { env: { ...process.env, DSH_HOME: profile.home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let bootOutput = '';
+    let bootExit = null;
+    const closed = new Promise(resolve => web.on('close', resolve));
+    web.stdout.on('data', chunk => { bootOutput += chunk; });
+    web.stderr.on('data', chunk => { bootOutput += chunk; });
+    web.on('exit', code => { bootExit = code; });
+    try {
+      const deadline = Date.now() + 120000;
+      let tokenUrl = null;
+      while (Date.now() < deadline && !tokenUrl) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        tokenUrl = entryUrlFrom(bootOutput);
+        if (bootExit !== null && !tokenUrl) {
+          throw new Error(`bare host exited ${bootExit} before printing its entry URL: ${bootOutput.slice(-400)}`);
+        }
+      }
+      assert.ok(tokenUrl, `the bare host printed no entry URL within 120s: ${bootOutput.slice(-400)}`);
+      const cookie = await cookieFor(tokenUrl);
+      const base = tokenUrl.split('?')[0];
+      const missing = await fetch(base + 'api/atl/workspaces', { headers: { cookie } });
+      assert.equal(missing.status, 404, `without the bundle the ATL route must be absent (404), got ${missing.status}`);
+    } finally {
+      web.kill();
+      await closed;
+    }
+  });
 
   // ---- negative: real published untested hosts refuse ----
   for (const version of REFUSED_HOSTS) {
@@ -354,7 +535,8 @@ async function main() {
   scenario('hostsemver.build-metadata', () => {
     const semver = require('semver');
     const webRange = dshEnginesRange(readRelease());
-    assert.equal(semver.satisfies('0.3.0-rc.2', webRange, { includePrerelease: true }), false, 'the NEXT rc after a tested host is refused');
+    assert.equal(semver.satisfies('0.3.0-rc.3', webRange, { includePrerelease: true }), false, 'the NEXT rc after a tested host is refused');
+    assert.equal(semver.satisfies('0.3.0', webRange, { includePrerelease: true }), false, 'the untested final release is refused');
     assert.equal(semver.satisfies('0.2.3-alpha.5', webRange, { includePrerelease: true }), false, 'the NEXT alpha after a tested host is refused');
     assert.equal(semver.satisfies('0.3.0-rc.1+next', webRange, { includePrerelease: true }), true, 'build metadata compares equal for a tested host (hashes, not versions, pin artifacts)');
     const tuiRange = tuiEnginesRange(readRelease());
@@ -363,6 +545,13 @@ async function main() {
   });
 
   // ---- report ----
+  // A required scenario that is not registered is a silent skip: fail instead.
+  const requiredScenario = `web.admit.${REQUIRED_WEB_HOST}`;
+  if (!results.some(row => row.id === requiredScenario)) {
+    console.error(`FAIL: the required live scenario ${requiredScenario} (issue #165) is not registered — verification fails rather than silently skipping it`);
+    process.exitCode = 1;
+    return;
+  }
   let failures = 0;
   const homes = [];
   for (const r of results) {
