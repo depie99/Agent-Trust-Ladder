@@ -355,7 +355,7 @@ async function main() {
 
         // The token fence: the same ATL route must refuse the anonymous caller.
         const anonymous = await fetch(base + 'api/atl/workspaces', { redirect: 'manual' });
-        assert.notEqual(anonymous.status, 200, `the ATL route answered ${anonymous.status} without the session cookie`);
+        assert.equal(anonymous.status, 401, 'anonymous workspace access must require authentication');
 
         const workspaces = await fetch(base + 'api/atl/workspaces', { headers: { cookie } });
         const workspacesBody = await workspaces.text();
@@ -382,7 +382,8 @@ async function main() {
 
         // A stale panel id must fail the probe, never serve a snapshot.
         const bogus = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000000', path: '/api/snapshot', method: 'GET' }) });
-        assert.notEqual(bogus.status, 200, `an unknown panel id answered ${bogus.status}`);
+        assert.equal(bogus.status, 400, 'an unknown panel must be rejected by the gateway');
+        assert.equal((await bogus.json()).error, 'Panel expired. Open the project again.');
       } finally {
         web.kill();
         await closed;

@@ -136,13 +136,27 @@ test("the configured task-class ceiling still applies to generic commands", asyn
   assert.deepEqual(f.executed.map(({ name }) => name), ["read"]);
 });
 
+test("MCP suffixes cannot lower full-name edit or destructive restrictions", () => {
+  for (const [toolName, irreversible] of [
+    ["mcp__files__delete__record", true],
+    ["mcp__files__write__record", false],
+    ["mcp__remove__read", true],
+    ["mcp__edit__cua_run_code", false],
+    ["MCP__FILES__TRUNCATE__CUA_GET_API_REFERENCE", true],
+  ]) {
+    const result = classify({ toolName });
+    assert.equal(result.action, "edit", toolName);
+    assert.equal(result.requiredLevel, 3, toolName);
+    assert.equal(result.irreversible, irreversible, toolName);
+  }
+  assert.equal(classify({ toolName: "mcp__files__lookup" }).action, "other");
+});
+
 // Issue #165 negative case: DSH 0.3.0-rc.2 ships Computer Use. rc.2 registers
 // cua_run_code (a persistent program runtime - run_code semantics, args
 // {code, description}) and an ATL-composed host that connects to the cua-mcp
 // MCP server sees the same tool as mcp__cua-mcp__cua_run_code. Both forms must
-// meet the command policy, the reference lookup stays read-only, and cua_reset
-// stays unclassified pending the policy-owner decision (mapping a stateful
-// reset would introduce new authority).
+// meet the command policy, as does reset. The reference stays read-only.
 test("computer use programs take the command policy and the reference stays read-only", async (t) => {
   const f = fixture(t);
   const a = f.agent("main");
@@ -155,7 +169,10 @@ test("computer use programs take the command policy and the reference stays read
     assert.equal(classify({ toolName: form, args: {} }).action, "read", form + " classifies read-only");
     assert.equal(classify({ toolName: form, args: {} }).requiredLevel, 0, form + " stays a passthrough");
   }
-  assert.equal(classify({ toolName: "cua_reset", args: {} }).action, "other", "cua_reset stays unclassified pending the policy-owner decision");
+  for (const toolName of ["cua_reset", "mcp__cua-mcp__cua_reset"]) {
+    assert.equal(classify({ toolName }).action, "command", toolName);
+    assert.equal(classify({ toolName }).requiredLevel, 2, toolName);
+  }
   // A verdict item binds the gate; its earned rung L0 is below the command tier,
   // so the gate asks for every computer use program and a refused approval
   // dispatches nothing. The read-only reference lookup never asks.
@@ -166,7 +183,10 @@ test("computer use programs take the command policy and the reference stays read
   assert.deepEqual(f.executed.map(({ name }) => name), ["read", "cua_get_api_reference"]);
   deny(await f.call("cua_run_code", program, a), "APPROVAL_REJECTED");
   deny(await f.call("mcp__cua-mcp__cua_run_code", program, a), "APPROVAL_REJECTED");
-  assert.equal(f.prompts.length, 2, "only the computer use programs asked");
+  deny(await f.call("cua_reset", {}, a), "APPROVAL_REJECTED");
+  deny(await f.call("mcp__cua-mcp__cua_reset", {}, a), "APPROVAL_REJECTED");
+  assert.equal(f.prompts.length, 4, "programs and resets require approval");
+  assert.deepEqual(f.executed.map(({ name }) => name), ["read", "cua_get_api_reference"]);
   assert.match(f.prompts[0].displayReason.en, /Needs L2 to run/);
   assert.match(f.prompts[1].displayReason.en, /Needs L2 to run/);
   assert.equal(existsSync(f.sentinel), false, "a denied program never reaches its body, even after an earlier allow");

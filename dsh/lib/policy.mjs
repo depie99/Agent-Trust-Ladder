@@ -62,9 +62,8 @@ var READ_ONLY_TOOL_NAMES = new Set([
 ]);
 // rc.2 Computer Use registers cua_run_code, a persistent program runtime with
 // run_code semantics (args {code, description}): it reuses the command policy.
-// cua_reset stays unclassified on purpose - mapping a stateful reset would
-// introduce new authority and needs a policy-owner decision.
-var COMMAND_TOOL_NAMES = new Set(["bash", "pwsh", "run_code", "cua_run_code", "terminal", "terminal_send", "subprocess", "execute"]);
+// Reset cancels a running program and discards its persistent environment.
+var COMMAND_TOOL_NAMES = new Set(["bash", "pwsh", "run_code", "cua_run_code", "cua_reset", "terminal", "terminal_send", "subprocess", "execute"]);
 var PATH_KEYS = ["file_path", "path", "file", "notebook_path", "target_file", "filename", "destination"];
 var DESTRUCTIVE_COMMAND = /(git\s+push\s+(--force|-f)|git\s+reset\s+--hard|git\s+clean\s+-[fdx]|rm\s+(-[a-z]*r[a-z]*|-[a-z]*f[a-z]*)\s|rm\s+-rf\s|drop\s+(table|database)|truncate\s+table|shutdown|mkfs|dd\s+if=)/i;
 var DESTRUCTIVE_TOOL = /(^|[_-])(delete|remove|destroy|unlink|truncate)([_-]|$)/i;
@@ -155,23 +154,17 @@ function pathFromArgs(args) {
   return null;
 }
 
-// External MCP tools arrive under the host's public name
-// mcp__<serverName>__<rawName> (dsh-mcp-client; the raw name is only sent on
-// the wire and the public name can be normalized lossily). Classification reads
-// the trailing raw-tool segment so the wrapper is transport, not semantics -
-// e.g. an ATL-composed host that connects to the cua-mcp MCP server sees
-// mcp__cua-mcp__cua_run_code. This stays exact-name matching against the sets,
-// never a broad mcp__ prefix rule, and it can only add gating: a hidden or
-// garbled raw name falls through to "other", which is the level the plain
-// wrapper already had.
-function unwrappedName(name) {
-  return name.indexOf("mcp__") === 0 ? name.slice(name.lastIndexOf("__") + 2) : name;
-}
-
+// DSH publishes mcp__<server>__<tool>. Either component can contain "__".
+// Keep every full-name restriction and use the suffix only as a fallback.
 export function actionForTool(toolName, args) {
   var name = typeof toolName === "string" ? toolName.toLowerCase() : "";
-  if (!name) return "other";
-  name = unwrappedName(name);
+  var action = actionForName(name, args);
+  if (action !== "other" || !name.startsWith("mcp__")) return action;
+  var separator = name.lastIndexOf("__");
+  return separator > 5 ? actionForName(name.slice(separator + 2), args) : action;
+}
+
+function actionForName(name, args) {
   if (READ_ONLY_TOOL_NAMES.has(name)) return "read";
   if (name === "str_replace_editor" && args?.command === "view") return "read";
   if (EDITABLE_TOOL_NAMES.has(name) || DESTRUCTIVE_TOOL.test(name)) return "edit";
@@ -181,7 +174,7 @@ export function actionForTool(toolName, args) {
 }
 
 function isIrreversible(toolName, args) {
-  var name = unwrappedName(typeof toolName === "string" ? toolName.toLowerCase() : "");
+  var name = typeof toolName === "string" ? toolName.toLowerCase() : "";
   if (DESTRUCTIVE_TOOL.test(name)) return true;
   var command = args && typeof args === "object" && typeof args.command === "string" ? args.command : "";
   if (command && DESTRUCTIVE_COMMAND.test(command)) return true;

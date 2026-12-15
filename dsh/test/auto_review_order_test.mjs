@@ -98,17 +98,22 @@ for (const order of ['ATL first', 'Auto review first']) {
     assert.match(prompts.at(-1).displayReason.en, /Needs L2 to run/);
     const mcpCuaHeld = await prepare('mcp__cua-mcp__cua_run_code', cuaProgram);
     assert.equal(mcpCuaHeld.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(mcpCuaHeld.result));
+    for (const name of ['cua_reset', 'mcp__cua-mcp__cua_reset']) {
+      const reset = await prepare(name, {});
+      assert.equal(reset.result?.error?.info?.code, 'APPROVAL_REJECTED', name);
+      assert.match(prompts.at(-1).displayReason.en, /Needs L2 to run/);
+    }
     assert.equal((await prepare('cua_get_api_reference', {})).kind, 'dispatch');
 
     review = { risk: 'high', decision: 'deny', reason: 'fixture denial' };
     override = 'never';
     const denied = await prepare('read');
     assert.equal(denied.result?.error?.info?.code, 'AUTO_REVIEW_DENIED', JSON.stringify(denied.result));
-    assert.equal(prompts.length, 3, 'a hard denial never asks');
+    assert.equal(prompts.length, 5, 'a hard denial never asks');
     override = 'ask';
     const escalated = await prepare('read');
     assert.equal(escalated.result?.error?.info?.code, 'APPROVAL_REJECTED', JSON.stringify(escalated.result));
     assert.match(prompts.at(-1).reason, /fixture denial/);
-    assert.equal(reviews, 7, 'each case reached the actual reviewer');
+    assert.equal(reviews, 9, 'each case reached the actual reviewer');
   });
 }

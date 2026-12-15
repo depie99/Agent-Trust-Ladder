@@ -13,7 +13,7 @@ Tested on Windows with Node 24.23.0 and the registry DSH 0.3.0-rc.2 runtime. Bas
 
 rc.2 ships Computer Use. The stock `cua-mcp` profile composes a standalone MCP server without ATL, so caller-side enforcement there belongs to the calling harness and stays a recorded limit. The governed path is an ATL-composed host: rc.2 registers `cua_run_code` (a persistent program runtime with run_code semantics, args `{code, description}`) through the normal tool pipeline, and a host connected to a `cua-mcp` MCP server sees the same tool as `mcp__cua-mcp__cua_run_code` (the host's `mcp__<serverName>__<rawName>` public naming). Before the fix both executable forms classified as `other` and passed the final guard and the Auto review gate ungated; the regressions failed exactly so (red), then the policy change turned them green.
 
-- `dsh/lib/policy.mjs`: `cua_run_code` joins the command set (the run_code policy: L2, task-class ceilings, Auto review); `cua_get_api_reference` joins the read-only set; names under the host MCP naming classify by their trailing raw-tool segment — exact-name matching, never a broad `mcp__` prefix rule, and it can only add gating (a hidden or garbled raw name falls through to `other`, the level the plain wrapper already had). `cua_reset` stays unclassified: mapping a stateful reset would introduce new authority and needs a policy-owner decision.
+- The full MCP name retains priority for edit and destructive checks. Only unclassified names fall back to their final tool segment. Regression cases cover embedded separators, mixed case and misleading read or command suffixes. Both native and MCP forms of `cua_run_code` and `cua_reset` require L2 command review. Reset cancels a running program and discards connection state, so it receives the same gate as execution. The API reference remains read-only.
 - `dsh/test/monotonic_guard_test.mjs`: both forms hold at the command tier with a refused approval — the program sentinel file is never created even after an earlier allow executed in the same session; the production_ops class ceiling denies both forms hard with no approval prompt; the reference lookup and reads stay passthroughs.
 - `dsh/test/auto_review_order_test.mjs`: through the real pre-dispatch pipeline (ToolExecutionPipeline + the host auto-review plugin + ATL) in BOTH composition orders, `cua_run_code` and its MCP form are held at the gate (`Needs L2 to run`) and reach the actual reviewer, while the reference lookup dispatches without a review.
 - The fixture proves the guard on the dispatch path through the real host ToolsService with sentinel bodies; in-process PTC program execution (which would assemble the host's fs/subprocess/sandbox/sandboxPolicy runtime services) remains out of the fixture and is recorded as a limit, not a claim.
@@ -23,11 +23,11 @@ rc.2 ships Computer Use. The stock `cua-mcp` profile composes a standalone MCP s
 An HTTP answer of any status never proved the plugin works, so the admit legs now finish with the act a real session performs, on every tested web host (alpha.4, 0.3.0-alpha.1, rc.1, rc.2), 16/16 scenarios passing:
 
 - provisioning awaits shutdown, drains the boot output, and fails on an early non-zero exit;
-- the boot banner's launch-token URL exchanges for a session cookie (missing cookie fails the leg), and the same ATL route refuses the anonymous caller;
+- the boot banner's launch-token URL exchanges for a session cookie (missing cookie fails the leg), and the same ATL route returns HTTP 401 to the anonymous caller;
 - the host workspace registry lists exactly the seeded disposable project — disclosed: the registry has no headless create path, so the seed writes byte-for-byte the record the host's own `createCanonical` writes, and the host validates the registry at boot;
 - `POST /api/atl/open` returns a panel UUID for the requested project and starts the per-project ATL control-plane daemon;
 - `POST /api/atl/request {id, path:"/api/snapshot"}` returns the daemon's task snapshot through the panel gateway (status 200, parsable, task records present);
-- an unknown panel id fails the probe;
+- an unknown panel id must return HTTP 400 with the panel-expired error;
 - `web.negative.route-needs-bundle`: a bare profile without the bundle answers 404 on the ATL route, so the probe cannot pass without the plugin; a 500 or any non-expected status fails its assert.
 
 Daemon cleanup stops the detached owner through its health-confirmed shutdown endpoint; failed legs keep their profile homes for post-mortem.
@@ -42,4 +42,4 @@ Daemon cleanup stops the detached owner through its health-confirmed shutdown en
 
 ## Open verification
 
-The repository documents github:depie99/atl-marketplace#path:deepseek as the public DSH source. Hosted CI on this head and a fresh marketplace install of the published artifact after release authorization remain outstanding (task 5 of the remediation plan — requires maintainer authorization).
+The repository documents github:depie99/atl-marketplace#path:deepseek as the public DSH source. A fresh marketplace install of the published artifact after release authorization remains outstanding (task 5 of the remediation plan — requires maintainer authorization).
