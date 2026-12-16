@@ -862,27 +862,17 @@ Reviewed improvement proposals, source material, and catalog.
 | [research/briefs/2026-11-04-atl-enhancement-review-batch-2.md](../research/briefs/2026-11-04-atl-enhancement-review-batch-2.md) | بررسی عمیق هفت منبع جدید برای ATL. |
 | [research/briefs/2026-11-04-atl-enhancement-review.md](../research/briefs/2026-11-04-atl-enhancement-review.md) | ATL Enhancement Review. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A0.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A0.md) | A0: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A0.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A0.published.json) | A0.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A1.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A1.md) | A1: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A1.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A1.published.json) | A1.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A2.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A2.md) | A2: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A2.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A2.published.json) | A2.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A3.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A3.md) | A3: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A3.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A3.published.json) | A3.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A4.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A4.md) | A4: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A4.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A4.published.json) | A4.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A5.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A5.md) | A5: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A5.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A5.published.json) | A5.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/A6.md](../research/briefs/2026-11-04-atl-first-delivery-issues/A6.md) | A6: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/A6.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/A6.published.json) | A6.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/baseline.json](../research/briefs/2026-11-04-atl-first-delivery-issues/baseline.json) | baseline: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/draft-specs.json](../research/briefs/2026-11-04-atl-first-delivery-issues/draft-specs.json) | draft specs: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/P2.md](../research/briefs/2026-11-04-atl-first-delivery-issues/P2.md) | P2: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/P2.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/P2.published.json) | P2.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/P3.md](../research/briefs/2026-11-04-atl-first-delivery-issues/P3.md) | P3: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/P3.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/P3.published.json) | P3.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/P4.md](../research/briefs/2026-11-04-atl-first-delivery-issues/P4.md) | P4: source/configuration for its containing feature. |
-| [research/briefs/2026-11-04-atl-first-delivery-issues/P4.published.json](../research/briefs/2026-11-04-atl-first-delivery-issues/P4.published.json) | P4.published: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/publication.json](../research/briefs/2026-11-04-atl-first-delivery-issues/publication.json) | publication: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-issues/validation.json](../research/briefs/2026-11-04-atl-first-delivery-issues/validation.json) | validation: source/configuration for its containing feature. |
 | [research/briefs/2026-11-04-atl-first-delivery-plan.md](../research/briefs/2026-11-04-atl-first-delivery-plan.md) | ATL First Developer Delivery: Implementation Plan. |
