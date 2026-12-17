@@ -21,6 +21,15 @@
 //                                  so the probe cannot pass without the plugin
 //   web.refuse.<version>           install refused; composition skips the row
 //   web.allowversion.<version>     exact-pair exemption persists and works
+//   web.public-source.acceptance   the DOCUMENTED public source (GitHub
+//                                  archive of depie99/atl-marketplace at a
+//                                  ref): verified against its published
+//                                  atl-release.json with this checkout's own
+//                                  release verifier, tied to origin/main,
+//                                  packed, installed and probed on the
+//                                  required tested host — the
+//                                  post-publication acceptance for the
+//                                  release process
 //   web.redcontrol.window          the OLD window manifest admits an
 //                                  untested host — the defect the suite must
 //                                  catch (paired with web.refuse.*)
@@ -41,6 +50,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 import { buildPlugins } from '../scripts/build-plugins.mjs';
 import { dshEnginesRange, readRelease, supportedHosts, supportedTuiHosts, tuiEnginesRange } from '../dsh/packaging/host-range.mjs';
+import { verifyPluginRelease } from '../runtime/lib/plugin-release.mjs';
 
 const GATE = 'ATL_PLUGIN_DSH_E2E';
 const OLD_WINDOW = '>=0.2.3-alpha.3 <0.3.0';
@@ -59,6 +69,15 @@ const REFUSED_HOSTS = ['0.2.2-rc.5']; // published, never tested, host machinery
 // so every command crashes at module load (upstream packaging defect, not a
 // plugin concern). Recorded as BLOCKED, excluded from the refusal matrix.
 const PLUGIN_VERSION = JSON.parse(fs.readFileSync(new URL('../.codex-plugin/plugin.json', import.meta.url), 'utf8')).version;
+
+// Post-publication acceptance: install the DOCUMENTED public source (the
+// GitHub archive of the marketplace repo) instead of the locally built twin.
+// The download retries transient archive errors; exhaustion is marked as a
+// transport-class failure, so a flaky network reads as "inconclusive — rerun"
+// and never masquerades as a bad release.
+const MARKETPLACE_REPO = 'depie99/atl-marketplace';
+const MARKETPLACE_REF = process.env.ATL_MARKETPLACE_REF || 'main';
+const ARCHIVE_RETRIES = Number(process.env.ATL_ARCHIVE_RETRIES || 3);
 
 const results = [];
 const homes = [];
@@ -84,6 +103,51 @@ function hostDirFor(version, hosts) {
   if (!hit) throw new Error(`no prepared host install for ${version}; provide it via ATL_DSH_HOST_DIRS`);
   return hit;
 }
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Fetch the marketplace archive with bounded retries; every failure carries
+// .transport so the report can separate "could not fetch" from "artifact
+// failed its checks".
+async function fetchMarketplaceArchive(ref, dest) {
+  const url = `https://codeload.github.com/${MARKETPLACE_REPO}/tar.gz/${ref}`;
+  let lastError = null;
+  for (let attempt = 1; attempt <= ARCHIVE_RETRIES; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status} for ${url}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      fs.writeFileSync(dest, bytes);
+      return { url, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+    } catch (error) {
+      lastError = error;
+      lastError.transport = true;
+      if (attempt < ARCHIVE_RETRIES) await sleep(2000 * 2 ** (attempt - 1));
+    }
+  }
+  throw lastError;
+}
+
+// GitHub archives untar under <repo>-<sanitized ref>/; return the deepseek
+// package directory inside.
+function extractMarketplaceTree(archive, dest) {
+  const systemTar = process.platform === 'win32' ? `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\tar.exe` : 'tar';
+  fs.mkdirSync(dest, { recursive: true });
+  const extract = spawnSync(systemTar, ['-xzf', archive, '-C', dest], { encoding: 'utf8', windowsHide: true });
+  if (extract.status !== 0) throw new Error(`archive extraction failed: ${String(extract.stderr || extract.stdout).slice(0, 300)}`);
+  // GitHub archives root at <repo>-<sanitized ref>/ — the owner is not part
+  // of the root name.
+  const repoName = MARKETPLACE_REPO.split('/')[1];
+  const root = fs.readdirSync(dest).find(name => name === repoName || name.startsWith(`${repoName}-`));
+  if (!root) throw new Error(`archive root not found: ${fs.readdirSync(dest).join(', ')}`);
+  const tree = path.join(dest, root, 'deepseek');
+  if (!fs.existsSync(path.join(tree, 'atl-release.json'))) throw new Error('the archive carries no deepseek/atl-release.json');
+  return tree;
+}
+
+// Diagnostics can carry the boot banner's launch token; strip it before a
+// detail lands in the console or the report.
+const sanitized = text => String(text).replace(/token=[A-Za-z0-9_-]+/g, 'token=…');
 
 function freshHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atl-dsh-home-'));
@@ -305,93 +369,165 @@ async function main() {
     return confirmed;
   }
 
-  // ---- positive: web plugin admitted, composed, and WORKING on each tested
-  // host — the acceptance act is an authenticated ATL operation on the
-  // restarted process (launch-token exchange, panel open, control-plane
-  // snapshot), never a bare "the socket answered" ----
-  for (const version of WEB_HOSTS) {
-    scenario(`web.admit.${version}`, async () => {
-      const host = byVersion[version];
-      const profile = freshProfile();
-      const port = 38200 + Math.floor(Math.random() * 2000);
-      const provisioned = await provisionWebProfile(host, profile, port);
-      assert.ok(provisioned.ok, `web template profile provisions and serves: ${provisioned.detail || 'no HTTP answer in 180s'}`);
-      const add = pluginAdd(host, profile.name, profile.home, webTarball);
-      assert.equal(add.status, 0, `install must succeed on tested host ${version}: ${add.all.slice(0, 400)}`);
-      assert.equal(/incompatible/i.test(add.stderr), false, 'no incompatibility on a tested host');
-      // --dump-config renders only id/name for composed rows (requirements
-      // appear solely in refusal stderr), so admission is proven by row
-      // presence + the authenticated operation below.
-      const { present } = rowPresent(host, profile.name, profile.home, '@depie99/atl-plugin');
-      assert.ok(present, 'composed profile must keep the plugin row');
+  // ---- the authenticated acceptance probe (issue #165 remediation), shared
+  // by the locally built matrix and the public-source acceptance: install a
+  // tarball on a fresh web profile, boot the host, and finish with the same
+  // acts a real session performs — launch-token exchange, anonymous fence,
+  // workspace listing, panel open, control-plane snapshot, stale-panel
+  // refusal. Returns the receipt fields the report records. ----
+  async function installAndProbeWeb(host, tarball) {
+    const profile = freshProfile();
+    const port = 38200 + Math.floor(Math.random() * 2000);
+    const provisioned = await provisionWebProfile(host, profile, port);
+    assert.ok(provisioned.ok, `web template profile provisions and serves: ${provisioned.detail || 'no HTTP answer in 180s'}`);
+    const add = pluginAdd(host, profile.name, profile.home, tarball);
+    assert.equal(add.status, 0, `install must succeed on tested host ${host.version}: ${add.all.slice(0, 400)}`);
+    assert.equal(/incompatible/i.test(add.stderr), false, 'no incompatibility on a tested host');
+    // --dump-config renders only id/name for composed rows (requirements
+    // appear solely in refusal stderr), so admission is proven by row
+    // presence + the authenticated operation below.
+    const { present } = rowPresent(host, profile.name, profile.home, '@depie99/atl-plugin');
+    assert.ok(present, 'composed profile must keep the plugin row');
 
-      // A disposable project + a seeded registry row: the panel needs a host
-      // workspace, and the registry has no headless create path.
-      const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atl-live-project-')));
-      seedWorkspaceRegistry(profile.home, projectDir, 'atl-live-install');
+    // A disposable project + a seeded registry row: the panel needs a host
+    // workspace, and the registry has no headless create path.
+    const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atl-live-project-')));
+    seedWorkspaceRegistry(profile.home, projectDir, 'atl-live-install');
 
-      const web = spawn(process.execPath, dshArgs(host, ['--profile', profile.name, '--no-open', '--port', String(port)]), { env: { ...process.env, DSH_HOME: profile.home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-      let bootOutput = '';
-      let bootExit = null;
-      const closed = new Promise(resolve => web.on('close', resolve));
-      web.stdout.on('data', chunk => { bootOutput += chunk; });
-      web.stderr.on('data', chunk => { bootOutput += chunk; });
-      web.on('exit', code => { bootExit = code; });
-      try {
-        const deadline = Date.now() + 120000;
-        let tokenUrl = null;
-        while (Date.now() < deadline && !tokenUrl) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          tokenUrl = entryUrlFrom(bootOutput);
-          if (bootExit !== null && !tokenUrl) {
-            throw new Error(`host exited ${bootExit} before printing its entry URL (home ${profile.home}): ${bootOutput.slice(-400)}`);
-          }
+    const web = spawn(process.execPath, dshArgs(host, ['--profile', profile.name, '--no-open', '--port', String(port)]), { env: { ...process.env, DSH_HOME: profile.home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let bootOutput = '';
+    let bootExit = null;
+    const closed = new Promise(resolve => web.on('close', resolve));
+    web.stdout.on('data', chunk => { bootOutput += chunk; });
+    web.stderr.on('data', chunk => { bootOutput += chunk; });
+    web.on('exit', code => { bootExit = code; });
+    try {
+      const deadline = Date.now() + 120000;
+      let tokenUrl = null;
+      while (Date.now() < deadline && !tokenUrl) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        tokenUrl = entryUrlFrom(bootOutput);
+        if (bootExit !== null && !tokenUrl) {
+          throw new Error(`host exited ${bootExit} before printing its entry URL (home ${profile.home}): ${bootOutput.slice(-400)}`);
         }
-        assert.ok(tokenUrl, `the host printed no entry URL within 120s (home ${profile.home}): ${bootOutput.slice(-400)}`);
-        assert.equal(/skipping profile bundle/i.test(bootOutput), false, 'no composition skip for an admitted bundle');
-
-        const cookie = await cookieFor(tokenUrl);
-        const base = tokenUrl.split('?')[0];
-
-        // The token fence: the same ATL route must refuse the anonymous caller.
-        const anonymous = await fetch(base + 'api/atl/workspaces', { redirect: 'manual' });
-        assert.equal(anonymous.status, 401, 'anonymous workspace access must require authentication');
-
-        const workspaces = await fetch(base + 'api/atl/workspaces', { headers: { cookie } });
-        const workspacesBody = await workspaces.text();
-        assert.equal(workspaces.status, 200, `authenticated workspaces route must answer 200, got ${workspaces.status} ${workspacesBody.slice(0, 200)}`);
-        const rows = (JSON.parse(workspacesBody).workspaces) || [];
-        assert.equal(rows.length, 1, 'the seeded workspace is the only registry row');
-        assert.equal(rows[0].path, projectDir, 'the registry row names the disposable project');
-
-        const open = await fetch(base + 'api/atl/open', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ project: projectDir }) });
-        const openBody = await open.json();
-        assert.equal(open.status, 200, `panel open must answer 200: ${JSON.stringify(openBody).slice(0, 200)}`);
-        assert.match(String(openBody.id), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'panel open must return a panel id');
-        assert.equal(openBody.project, projectDir, 'panel open must name the requested project');
-
-        // The snapshot rides the panel gateway to the ATL control plane daemon.
-        const snapshot = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: openBody.id, path: '/api/snapshot', method: 'GET' }) });
-        const frame = await snapshot.json();
-        assert.equal(snapshot.status, 200, `panel snapshot request must answer 200: ${JSON.stringify(frame).slice(0, 200)}`);
-        assert.equal(frame.status, 200, `the control plane answered ${frame.status} for /api/snapshot`);
-        const payload = JSON.parse(Buffer.from(frame.body, 'base64').toString('utf8'));
-        const inner = payload && payload.snapshot ? payload.snapshot : payload;
-        const records = inner && (inner.state ? inner.state.tasks : inner.tasks);
-        assert.ok(records && typeof records === 'object', 'the control plane snapshot carries the task records');
-
-        // A stale panel id must fail the probe, never serve a snapshot.
-        const bogus = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000000', path: '/api/snapshot', method: 'GET' }) });
-        assert.equal(bogus.status, 400, 'an unknown panel must be rejected by the gateway');
-        assert.equal((await bogus.json()).error, 'Panel expired. Open the project again.');
-      } finally {
-        web.kill();
-        await closed;
-        try { await stopProjectDaemon(projectDir); } catch { /* the idle exit owns leftovers */ }
-        try { fs.rmSync(projectDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } catch { /* temp */ }
       }
-    });
+      assert.ok(tokenUrl, `the host printed no entry URL within 120s (home ${profile.home}): ${bootOutput.slice(-400)}`);
+      assert.equal(/skipping profile bundle/i.test(bootOutput), false, 'no composition skip for an admitted bundle');
+
+      const cookie = await cookieFor(tokenUrl);
+      const base = tokenUrl.split('?')[0];
+
+      // The token fence: the same ATL route must refuse the anonymous caller.
+      const anonymous = await fetch(base + 'api/atl/workspaces', { redirect: 'manual' });
+      assert.equal(anonymous.status, 401, 'anonymous workspace access must require authentication');
+
+      const workspaces = await fetch(base + 'api/atl/workspaces', { headers: { cookie } });
+      const workspacesBody = await workspaces.text();
+      assert.equal(workspaces.status, 200, `authenticated workspaces route must answer 200, got ${workspaces.status} ${workspacesBody.slice(0, 200)}`);
+      const rows = (JSON.parse(workspacesBody).workspaces) || [];
+      assert.equal(rows.length, 1, 'the seeded workspace is the only registry row');
+      assert.equal(rows[0].path, projectDir, 'the registry row names the disposable project');
+
+      const open = await fetch(base + 'api/atl/open', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ project: projectDir }) });
+      const openBody = await open.json();
+      assert.equal(open.status, 200, `panel open must answer 200: ${JSON.stringify(openBody).slice(0, 200)}`);
+      assert.match(String(openBody.id), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'panel open must return a panel id');
+      assert.equal(openBody.project, projectDir, 'panel open must name the requested project');
+
+      // The snapshot rides the panel gateway to the ATL control plane daemon.
+      const snapshot = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: openBody.id, path: '/api/snapshot', method: 'GET' }) });
+      const frame = await snapshot.json();
+      assert.equal(snapshot.status, 200, `panel snapshot request must answer 200: ${JSON.stringify(frame).slice(0, 200)}`);
+      assert.equal(frame.status, 200, `the control plane answered ${frame.status} for /api/snapshot`);
+      const payload = JSON.parse(Buffer.from(frame.body, 'base64').toString('utf8'));
+      const inner = payload && payload.snapshot ? payload.snapshot : payload;
+      const records = inner && (inner.state ? inner.state.tasks : inner.tasks);
+      assert.ok(records && typeof records === 'object', 'the control plane snapshot carries the task records');
+
+      // A stale panel id must fail the probe, never serve a snapshot.
+      const bogus = await fetch(base + 'api/atl/request', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000000', path: '/api/snapshot', method: 'GET' }) });
+      assert.equal(bogus.status, 400, 'an unknown panel must be rejected by the gateway');
+      assert.equal((await bogus.json()).error, 'Panel expired. Open the project again.');
+      return { installExit: add.status, composed: present, anonymousStatus: anonymous.status, workspacesStatus: workspaces.status, panelOpenStatus: open.status, snapshotStatus: frame.status, stalePanelStatus: bogus.status };
+    } finally {
+      web.kill();
+      await closed;
+      try { await stopProjectDaemon(projectDir); } catch { /* the idle exit owns leftovers */ }
+      try { fs.rmSync(projectDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } catch { /* temp */ }
+    }
   }
+
+  // ---- positive: web plugin admitted, composed, and WORKING on each tested
+  // host — the acceptance act is the shared authenticated probe above,
+  // never a bare "the socket answered" ----
+  for (const version of WEB_HOSTS) {
+    scenario(`web.admit.${version}`, () => installAndProbeWeb(byVersion[version], webTarball));
+  }
+
+  // ---- post-publication acceptance: the DOCUMENTED public source. Downloads
+  // the marketplace archive at ATL_MARKETPLACE_REF, verifies the downloaded
+  // tree against its published atl-release.json using THIS checkout's release
+  // verifier (the coverage rules cannot drift from the source), ties the
+  // manifest's source commit to origin/main, packs those exact bytes, and
+  // runs the shared authenticated probe on the required tested host. ----
+  let publicSourceReceipt = null;
+  scenario('web.public-source.acceptance', async () => {
+    const host = byVersion[REQUIRED_WEB_HOST];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atl-public-source-'));
+    const fetched = await fetchMarketplaceArchive(MARKETPLACE_REF, path.join(dir, 'marketplace.tar.gz'));
+    const tree = extractMarketplaceTree(path.join(dir, 'marketplace.tar.gz'), path.join(dir, 'extract'));
+    verifyPluginRelease(tree);
+    const manifest = JSON.parse(fs.readFileSync(path.join(tree, 'atl-release.json'), 'utf8'));
+    // The marketplace release version is bumped per release PR and is
+    // deliberately decoupled from the source plugin version; the acceptance
+    // requires self-consistency and records both, not equality.
+    const packageVersion = JSON.parse(fs.readFileSync(path.join(tree, 'package.json'), 'utf8')).version;
+    assert.equal(manifest.version, packageVersion, 'the published manifest version must match the downloaded package.json');
+    // Tie the released source to THIS checkout's history: HEAD resolves in
+    // every environment (CI's actions/checkout leaves a detached PR merge
+    // HEAD and creates no origin/main ref, so origin/main would silently
+    // skip the tie there). The manifest records the source commit in short
+    // form. Shallow checkouts (atl-live-scenarios.yml uses fetch-depth 1)
+    // hold only the head object, so a failed resolve means "history absent",
+    // not "source absent": deepen once, then retry before declaring the
+    // released source unverified.
+    const head = run('git', ['rev-parse', 'HEAD'], { timeout: 30000 });
+    const checkoutHead = head.status === 0 ? head.stdout.trim() : null;
+    let releasedSourceTied = null;
+    let resolvedSourceCommit = null;
+    if (checkoutHead) {
+      const resolve = () => run('git', ['rev-parse', '--verify', '--quiet', `${manifest.commit}^{commit}`], { timeout: 30000 });
+      let resolved = resolve();
+      if (resolved.status !== 0) {
+        const shallow = run('git', ['rev-parse', '--is-shallow-repository'], { timeout: 30000 });
+        if (shallow.status === 0 && shallow.stdout.trim() === 'true') {
+          run('git', ['fetch', '--quiet', '--unshallow', 'origin'], { timeout: 300000 });
+          resolved = resolve();
+        }
+      }
+      assert.equal(resolved.status, 0, `the released manifest names source ${manifest.commit}, which does not exist in this checkout — the public bundle does not correspond to verified source`);
+      resolvedSourceCommit = resolved.stdout.trim();
+      releasedSourceTied = run('git', ['merge-base', '--is-ancestor', resolvedSourceCommit, checkoutHead], { timeout: 30000 }).status === 0;
+      assert.ok(releasedSourceTied, `the released manifest names source ${manifest.commit}, which is not part of this checkout's history — the public bundle no longer corresponds to verified source`);
+    }
+    const packed = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', dir], { cwd: tree, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+    publicSourceReceipt = {
+      ref: MARKETPLACE_REF,
+      archiveSha256: fetched.sha256,
+      archiveBytes: fetched.bytes,
+      installedVersion: packageVersion,
+      sourcePluginVersion: PLUGIN_VERSION,
+      sourceCommit: manifest.commit,
+      resolvedSourceCommit,
+      checkoutHead,
+      releasedSourceTied,
+      contentFiles: Object.keys(manifest.content.files).length,
+      contentSha256: manifest.content.sha256,
+      clientSha256: manifest.ui && manifest.ui.deepseek && manifest.ui.deepseek.sha256,
+      host: REQUIRED_WEB_HOST,
+      ...(await installAndProbeWeb(host, path.join(dir, packed.filename))),
+    };
+  });
 
   // ---- the probe must fail without the bundle: on a bare web profile the
   // ATL routes do not exist (404), so an HTTP-stack-only success can never
@@ -553,7 +689,6 @@ async function main() {
     return;
   }
   let failures = 0;
-  const homes = [];
   for (const r of results) {
     try {
       await r.run();
@@ -561,8 +696,9 @@ async function main() {
       console.log(`PASS ${r.id}`);
     } catch (error) {
       failures += 1;
-      r.detail = String(error && error.message || error).slice(0, 500);
-      console.log(`FAIL ${r.id}: ${r.detail}`);
+      r.detail = sanitized(error && error.message || error).slice(0, 500);
+      r.transport = Boolean(error && error.transport);
+      console.log(`FAIL${r.transport ? ' [transport]' : ''} ${r.id}: ${r.detail}`);
     }
   }
   fs.mkdirSync(path.resolve('.atl-evidence/plugin-dsh-live'), { recursive: true });
@@ -571,7 +707,8 @@ async function main() {
     artifacts: { web: webHash, webWindowControl: windowHash, root: rootHash, rootWindowControl: rootWindowHash },
     pluginVersion: PLUGIN_VERSION,
     webRange: dshEnginesRange(readRelease()),
-    scenarios: results.map(({ id, ok, detail }) => ({ scenario_id: id, status: ok ? 'pass' : 'fail', detail })),
+    publicSource: publicSourceReceipt,
+    scenarios: results.map(({ id, ok, detail, transport }) => ({ scenario_id: id, status: ok ? 'pass' : 'fail', ...(transport ? { class: 'transport' } : {}), detail })),
   }, null, 2));
   console.log(failures === 0 ? `PASS: ${results.length} live install scenarios on real hosts` : `FAIL: ${failures} of ${results.length} live scenarios`);
   // keep failed scenarios' profile homes for post-mortem; clean the passing ones
