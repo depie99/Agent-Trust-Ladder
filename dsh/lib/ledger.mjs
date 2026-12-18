@@ -38,7 +38,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { StateError, acquireLock, lockInfo as inspectLock } from "./lock.mjs";
 
 export { StateError };
@@ -246,6 +246,16 @@ function pushBullet(lines, label, value) {
 // ============================================================================
 // Ledger
 // ============================================================================
+
+// Module-level (not per-instance) because computeSnapshot opens a fresh
+// Ledger per request: per-instance caching would never hit on the poll path.
+// Keyed by the ledger's index directory so requests for a workspace share a flight.
+// Default TTL is 0 (no result caching): snapshot verdicts compare the live
+// tree against recorded evidence, so a cached hash would report a moved
+// tree as still verified. Callers may opt into a TTL explicitly.
+export const TREEHASH_CACHE_TTL_MS = 0;
+const asyncTreeHashCache = new Map();
+const asyncTreeHashFlights = new Map();
 
 export class Ledger {
   #root;
@@ -763,6 +773,73 @@ export class Ledger {
       } catch (error) {
         // best effort cleanup
       }
+    }
+  }
+
+  // Async tree_hash for request paths (web snapshot polls, gates). The sync
+  // treeHash() above stays the receipt/attestation path: exact, fresh index
+  // per call, and slow by design. This variant never blocks the event loop:
+  // git runs in a child process and concurrent callers share one flight per
+  // ledger root. Each flight starts with a fresh index, like treeHash():
+  // an existing index treats newly ignored paths as tracked. No result
+  // is reused across calls by default (TTL 0): a
+  // moved tree must be seen as moved. Never throws.
+  async treeHashAsync(options = {}) {
+    const ttlMs = options && Number.isFinite(options.ttlMs)
+      ? options.ttlMs
+      : TREEHASH_CACHE_TTL_MS;
+    const key = this.#paths.tmp;
+    const cached = asyncTreeHashCache.get(key);
+    if (ttlMs > 0 && cached && this.#now() - cached.at < ttlMs) return cached.value;
+    let flight = asyncTreeHashFlights.get(key);
+    if (!flight) {
+      flight = this.#computeTreeHashAsync()
+        .then((value) => {
+          asyncTreeHashCache.set(key, { value: value, at: this.#now() });
+          return value;
+        })
+        .finally(() => {
+          asyncTreeHashFlights.delete(key);
+        });
+      asyncTreeHashFlights.set(key, flight);
+    }
+    return flight;
+  }
+
+  async #computeTreeHashAsync() {
+    const indexPath = path.join(this.#paths.tmp, "index." + process.pid + "." + crypto.randomUUID() + ".tmp");
+    try {
+      fs.mkdirSync(this.#paths.tmp, { recursive: true });
+      const env = Object.assign({}, process.env, { GIT_INDEX_FILE: indexPath });
+      const withEnv = (args) =>
+        new Promise((resolve, reject) => {
+          execFile("git", args, { cwd: this.#root, env: env, encoding: "utf8", timeout: 30000 },
+            (error, stdout, stderr) => {
+              if (error) { error.stderr = stderr; reject(error); } else { resolve(stdout); }
+            });
+        });
+      await withEnv(["rev-parse", "--git-dir"]);
+      try {
+        await withEnv(["add", "-A", "--", ".", ":(exclude).trust"]);
+      } catch (ignored) {
+        // Same fallback as treeHash(): git refuses the exclude pathspec when
+        // .trust is gitignored; stage plainly and strip .trust from the index.
+        await withEnv(["add", "-A", "--", "."]);
+        await withEnv(["rm", "-r", "--cached", "--ignore-unmatch", "-q", "--", ".trust"]);
+      }
+      const out = (await withEnv(["write-tree"])).trim();
+      this.#lastTreeHashError = null;
+      return /^[0-9a-f]{40,64}$/.test(out) ? out : null;
+    } catch (error) {
+      let detail = error && error.message ? error.message : String(error);
+      if (error && error.stderr) {
+        const stderrText = String(error.stderr).trim();
+        if (stderrText) detail = stderrText;
+      }
+      this.#lastTreeHashError = detail.split(NL)[0];
+      return null;
+    } finally {
+      try { fs.rmSync(indexPath, { force: true }); } catch (ignored) { /* best effort */ }
     }
   }
 
