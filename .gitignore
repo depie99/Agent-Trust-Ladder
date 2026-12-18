@@ -73,3 +73,6 @@ verification/_probe_*
 /artifacts/
 research/run-*/
 depie99-*.tgz
+
+# Raw issue API responses duplicate the publication manifest.
+/research/briefs/*/*.published.json
