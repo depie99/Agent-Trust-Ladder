@@ -6,8 +6,8 @@
 // Acceptance spec: release-evidence/issue-158-live-acceptance.md
 // (Given/When/Then table; this file executes its rows).
 //
-// Gate: ATL_PLUGIN_DSH_E2E=1 — real hosts are required, so CI and casual
-// runs skip (the documented env opt-in idiom). Hosts resolve from
+// Gate: ATL_PLUGIN_DSH_E2E=1 enables the real-host suite. The live-scenarios
+// CI workflow sets it and prepares its own hosts. Hosts resolve from
 // ATL_DSH_HOST_DIRS ("dir;dir;dir", each a host install whose
 // node_modules/@deepseek-ai/dsh/package.json carries the real version) or
 // default to the prepared installs under D:\AgentData\Runtimes.
@@ -21,15 +21,12 @@
 //                                  so the probe cannot pass without the plugin
 //   web.refuse.<version>           install refused; composition skips the row
 //   web.allowversion.<version>     exact-pair exemption persists and works
-//   web.public-source.acceptance   the DOCUMENTED public source (GitHub
-//                                  archive of depie99/atl-marketplace at a
-//                                  ref): verified against its published
-//                                  atl-release.json with this checkout's own
-//                                  release verifier, tied to origin/main,
-//                                  packed, installed and probed on the
-//                                  required tested host — the
-//                                  post-publication acceptance for the
-//                                  release process
+//   web.public-source.acceptance   verify the public release against its manifest
+//                                  and checkout history, install the documented
+//                                  GitHub spec, and probe the installed release
+//                                  on the required tested host
+//   web.public-source.reject-unverifiable-provenance
+//                                  refuse a missing HEAD or source commit
 //   web.redcontrol.window          the OLD window manifest admits an
 //                                  untested host — the defect the suite must
 //                                  catch (paired with web.refuse.*)
@@ -77,6 +74,7 @@ const PLUGIN_VERSION = JSON.parse(fs.readFileSync(new URL('../.codex-plugin/plug
 // and never masquerades as a bad release.
 const MARKETPLACE_REPO = 'depie99/atl-marketplace';
 const MARKETPLACE_REF = process.env.ATL_MARKETPLACE_REF || 'main';
+const PUBLIC_SCENARIO = 'web.public-source.acceptance';
 const ARCHIVE_RETRIES = Number(process.env.ATL_ARCHIVE_RETRIES || 3);
 
 const results = [];
@@ -102,6 +100,20 @@ function hostDirFor(version, hosts) {
   const hit = hosts.find(host => host.version === version);
   if (!hit) throw new Error(`no prepared host install for ${version}; provide it via ATL_DSH_HOST_DIRS`);
   return hit;
+}
+
+function verifySourceCommit(commit, cwd) {
+  const git = args => run('git', args, { cwd, timeout: 30000 });
+  const head = git(['rev-parse', '--verify', 'HEAD^{commit}']);
+  assert.equal(head.status, 0, 'cannot verify release provenance without a Git checkout with a resolved HEAD');
+  assert.match(commit, /^[a-f0-9]{7,64}$/, 'release manifest must name a source commit hash');
+  const source = git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]);
+  assert.equal(source.status, 0, `cannot resolve release source ${commit} in the checkout history`);
+  const checkoutHead = head.stdout.trim();
+  const resolvedSourceCommit = source.stdout.trim();
+  const ancestry = git(['merge-base', '--is-ancestor', resolvedSourceCommit, checkoutHead]);
+  assert.equal(ancestry.status, 0, `cannot verify release source ${commit} as an ancestor of checkout HEAD; use complete source history`);
+  return { checkoutHead, resolvedSourceCommit, releasedSourceTied: true };
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -159,8 +171,8 @@ function dshArgs(host, args) {
   return [host.bin, ...args];
 }
 
-function pluginAdd(host, profileName, home, tarball) {
-  return run(process.execPath, dshArgs(host, ['plugin', '--profile', profileName, 'add', tarball]), { env: { DSH_HOME: home } });
+function pluginAdd(host, profileName, home, specifier) {
+  return run(process.execPath, dshArgs(host, ['plugin', '--profile', profileName, 'add', specifier]), { env: { DSH_HOME: home } });
 }
 
 // Web-boot scenarios need the WEB template (base + web-app bundles): a custom
@@ -371,18 +383,21 @@ async function main() {
 
   // ---- the authenticated acceptance probe (issue #165 remediation), shared
   // by the locally built matrix and the public-source acceptance: install a
-  // tarball on a fresh web profile, boot the host, and finish with the same
+  // plugin on a fresh web profile, boot the host, and finish with the same
   // acts a real session performs — launch-token exchange, anonymous fence,
   // workspace listing, panel open, control-plane snapshot, stale-panel
   // refusal. Returns the receipt fields the report records. ----
-  async function installAndProbeWeb(host, tarball) {
+  async function installAndProbeWeb(host, specifier, checkInstalled) {
     const profile = freshProfile();
     const port = 38200 + Math.floor(Math.random() * 2000);
     const provisioned = await provisionWebProfile(host, profile, port);
     assert.ok(provisioned.ok, `web template profile provisions and serves: ${provisioned.detail || 'no HTTP answer in 180s'}`);
-    const add = pluginAdd(host, profile.name, profile.home, tarball);
+    const add = pluginAdd(host, profile.name, profile.home, specifier);
     assert.equal(add.status, 0, `install must succeed on tested host ${host.version}: ${add.all.slice(0, 400)}`);
     assert.equal(/incompatible/i.test(add.stderr), false, 'no incompatibility on a tested host');
+    if (checkInstalled) {
+      checkInstalled(path.join(profile.home, 'profiles', profile.name, 'node_modules', '@depie99', 'atl-plugin'));
+    }
     // --dump-config renders only id/name for composed rows (requirements
     // appear solely in refusal stderr), so admission is proven by row
     // presence + the authenticated operation below.
@@ -467,66 +482,44 @@ async function main() {
   // ---- post-publication acceptance: the DOCUMENTED public source. Downloads
   // the marketplace archive at ATL_MARKETPLACE_REF, verifies the downloaded
   // tree against its published atl-release.json using THIS checkout's release
-  // verifier (the coverage rules cannot drift from the source), ties the
-  // manifest's source commit to origin/main, packs those exact bytes, and
-  // runs the shared authenticated probe on the required tested host. ----
+  // verifier, requires the source commit to be an ancestor of checkout HEAD,
+  // then installs via DSH's documented GitHub spec and verifies the installed
+  // release before running the shared authenticated probe. ----
   let publicSourceReceipt = null;
-  scenario('web.public-source.acceptance', async () => {
+  scenario(PUBLIC_SCENARIO, async () => {
     const host = byVersion[REQUIRED_WEB_HOST];
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atl-public-source-'));
     const fetched = await fetchMarketplaceArchive(MARKETPLACE_REF, path.join(dir, 'marketplace.tar.gz'));
     const tree = extractMarketplaceTree(path.join(dir, 'marketplace.tar.gz'), path.join(dir, 'extract'));
-    verifyPluginRelease(tree);
-    const manifest = JSON.parse(fs.readFileSync(path.join(tree, 'atl-release.json'), 'utf8'));
-    // The marketplace release version is bumped per release PR and is
-    // deliberately decoupled from the source plugin version; the acceptance
-    // requires self-consistency and records both, not equality.
-    const packageVersion = JSON.parse(fs.readFileSync(path.join(tree, 'package.json'), 'utf8')).version;
-    assert.equal(manifest.version, packageVersion, 'the published manifest version must match the downloaded package.json');
-    // Tie the released source to THIS checkout's history: HEAD resolves in
-    // every environment (CI's actions/checkout leaves a detached PR merge
-    // HEAD and creates no origin/main ref, so origin/main would silently
-    // skip the tie there). The manifest records the source commit in short
-    // form. Shallow checkouts (atl-live-scenarios.yml uses fetch-depth 1)
-    // hold only the head object, so a failed resolve means "history absent",
-    // not "source absent": deepen once, then retry before declaring the
-    // released source unverified.
-    const head = run('git', ['rev-parse', 'HEAD'], { timeout: 30000 });
-    const checkoutHead = head.status === 0 ? head.stdout.trim() : null;
-    let releasedSourceTied = null;
-    let resolvedSourceCommit = null;
-    if (checkoutHead) {
-      const resolve = () => run('git', ['rev-parse', '--verify', '--quiet', `${manifest.commit}^{commit}`], { timeout: 30000 });
-      let resolved = resolve();
-      if (resolved.status !== 0) {
-        const shallow = run('git', ['rev-parse', '--is-shallow-repository'], { timeout: 30000 });
-        if (shallow.status === 0 && shallow.stdout.trim() === 'true') {
-          run('git', ['fetch', '--quiet', '--unshallow', 'origin'], { timeout: 300000 });
-          resolved = resolve();
-        }
-      }
-      assert.equal(resolved.status, 0, `the released manifest names source ${manifest.commit}, which does not exist in this checkout — the public bundle does not correspond to verified source`);
-      resolvedSourceCommit = resolved.stdout.trim();
-      releasedSourceTied = run('git', ['merge-base', '--is-ancestor', resolvedSourceCommit, checkoutHead], { timeout: 30000 }).status === 0;
-      assert.ok(releasedSourceTied, `the released manifest names source ${manifest.commit}, which is not part of this checkout's history — the public bundle no longer corresponds to verified source`);
-    }
-    const packed = JSON.parse(spawnSync(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', dir], { cwd: tree, encoding: 'utf8', shell: process.platform === 'win32' }).stdout)[0];
+    const manifest = verifyPluginRelease(tree);
+    const provenance = verifySourceCommit(manifest.commit, process.cwd());
+    const ref = MARKETPLACE_REF === 'main' ? '' : `${MARKETPLACE_REF}&`;
+    const installSpec = `github:${MARKETPLACE_REPO}#${ref}path:deepseek`;
+    const probe = await installAndProbeWeb(host, installSpec, installed => {
+      const installedManifest = verifyPluginRelease(installed, manifest);
+      assert.deepEqual(installedManifest, manifest, 'the installed release must match the verified marketplace archive');
+    });
     publicSourceReceipt = {
       ref: MARKETPLACE_REF,
+      installSpec,
       archiveSha256: fetched.sha256,
       archiveBytes: fetched.bytes,
-      installedVersion: packageVersion,
+      installedVersion: manifest.version,
       sourcePluginVersion: PLUGIN_VERSION,
       sourceCommit: manifest.commit,
-      resolvedSourceCommit,
-      checkoutHead,
-      releasedSourceTied,
+      ...provenance,
       contentFiles: Object.keys(manifest.content.files).length,
       contentSha256: manifest.content.sha256,
       clientSha256: manifest.ui && manifest.ui.deepseek && manifest.ui.deepseek.sha256,
       host: REQUIRED_WEB_HOST,
-      ...(await installAndProbeWeb(host, path.join(dir, packed.filename))),
+      ...probe,
     };
+  });
+  scenario('web.public-source.reject-unverifiable-provenance', () => {
+    const empty = fs.mkdtempSync(path.join(scratch, 'no-release-history-'));
+    assert.equal(run('git', ['init', '--quiet'], { cwd: empty }).status, 0);
+    assert.throws(() => verifySourceCommit('1234567', empty), /without a Git checkout with a resolved HEAD/);
+    assert.throws(() => verifySourceCommit('f'.repeat(40), process.cwd()), /cannot resolve release source/);
   });
 
   // ---- the probe must fail without the bundle: on a bare web profile the
@@ -682,11 +675,8 @@ async function main() {
 
   // ---- report ----
   // A required scenario that is not registered is a silent skip: fail instead.
-  const requiredScenario = `web.admit.${REQUIRED_WEB_HOST}`;
-  if (!results.some(row => row.id === requiredScenario)) {
-    console.error(`FAIL: the required live scenario ${requiredScenario} (issue #165) is not registered — verification fails rather than silently skipping it`);
-    process.exitCode = 1;
-    return;
+  for (const id of [`web.admit.${REQUIRED_WEB_HOST}`, PUBLIC_SCENARIO, 'web.public-source.reject-unverifiable-provenance']) {
+    assert.ok(results.some(row => row.id === id), `required live scenario is missing: ${id}`);
   }
   let failures = 0;
   for (const r of results) {
