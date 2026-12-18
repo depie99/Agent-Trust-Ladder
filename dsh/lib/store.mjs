@@ -718,7 +718,15 @@ export async function computeSnapshot(options) {
   var treeHash = null;
   if (healthy) {
     try { events = await ledger.log(); } catch (error) { events = []; }
-    try { treeHash = ledger.treeHash(); } catch (error) { treeHash = null; }
+    try {
+      // Request path: never block the event loop on git. treeHashAsync runs
+      // git in a child process and single-flights concurrent polls per root
+      // (no stale-result reuse by default — a moved tree must stay visible);
+      // ledgers without it (test doubles) keep the sync read.
+      treeHash = typeof ledger.treeHashAsync === "function"
+        ? await ledger.treeHashAsync({ ttlMs: input.treeHashTtlMs })
+        : ledger.treeHash();
+    } catch (error) { treeHash = null; }
   }
   return buildSnapshot({
     state: read.state,
