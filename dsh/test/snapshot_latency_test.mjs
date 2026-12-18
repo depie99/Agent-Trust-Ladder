@@ -3,8 +3,8 @@
 // ledger.treeHash() (three execFileSync git commands, fresh temp index per
 // call => full worktree rehash) on every 1s client poll, stalling every
 // other request the single-loop DSH host serves. The fix routes snapshots
-// through treeHashAsync() (child-process git, single-flight, persistent
-// index for git's stat cache, no stale-result reuse) while sync treeHash() remains the
+// through treeHashAsync() (child-process git, single-flight, fresh index,
+// no stale-result reuse) while sync treeHash() remains the
 // exact receipt/attestation path.
 //
 // node --test Agent-Trust-Ladder/dsh/test/snapshot_latency_test.mjs
@@ -139,6 +139,32 @@ test("treeHashAsync parity with sync treeHash() on a clean tree", async () => {
     const sync = ledger.treeHash();
     const asyncValue = await ledger.treeHashAsync({ ttlMs: 0 });
     assert.equal(asyncValue, sync, "async and sync hashes must agree on identical content");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("snapshot and receipt hashes agree as a workspace path is ignored and unignored", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "atl-snapshot-ignore-"));
+  try {
+    git(root, ["init", "-q"]);
+    await seedLedger(root);
+    fs.writeFileSync(path.join(root, "generated.txt"), "generated output\n");
+    const ledger = openLedger({ root });
+    const assertParity = async () => {
+      const snapshot = await computeSnapshot({ root, sessionId: null, config: {} });
+      assert.equal(snapshot.verdict.treeHash, ledger.treeHash().slice(0, 7));
+      return snapshot.verdict.treeHash;
+    };
+
+    await assertParity();
+    const ignore = path.join(root, ".gitignore");
+    fs.writeFileSync(ignore, "generated.txt\n");
+    const ignored = await assertParity();
+    fs.writeFileSync(path.join(root, "generated.txt"), "regenerated output\n");
+    assert.equal(await assertParity(), ignored);
+    fs.writeFileSync(ignore, "");
+    assert.notEqual(await assertParity(), ignored);
   } finally {
     cleanup(root);
   }

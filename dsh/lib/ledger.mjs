@@ -249,12 +249,10 @@ function pushBullet(lines, label, value) {
 
 // Module-level (not per-instance) because computeSnapshot opens a fresh
 // Ledger per request: per-instance caching would never hit on the poll path.
-// Keyed by the persistent temp-index path, which is unique per (root, pid).
+// Keyed by the ledger's index directory so requests for a workspace share a flight.
 // Default TTL is 0 (no result caching): snapshot verdicts compare the live
 // tree against recorded evidence, so a cached hash would report a moved
-// tree as still verified. Speed comes from the persistent index's stat
-// cache (cheap when the tree is unchanged) plus single-flight coalescing,
-// not from serving stale hashes. Callers may opt into a TTL explicitly.
+// tree as still verified. Callers may opt into a TTL explicitly.
 export const TREEHASH_CACHE_TTL_MS = 0;
 const asyncTreeHashCache = new Map();
 const asyncTreeHashFlights = new Map();
@@ -781,34 +779,35 @@ export class Ledger {
   // Async tree_hash for request paths (web snapshot polls, gates). The sync
   // treeHash() above stays the receipt/attestation path: exact, fresh index
   // per call, and slow by design. This variant never blocks the event loop:
-  // git runs in a child process, concurrent callers share one flight per
-  // ledger root, and the temp index is persistent per (root, pid) so git's
-  // stat cache applies instead of re-hashing the whole tree content on
-  // every call. No result is reused across calls by default (TTL 0): a
+  // git runs in a child process and concurrent callers share one flight per
+  // ledger root. Each flight starts with a fresh index, like treeHash():
+  // an existing index treats newly ignored paths as tracked. No result
+  // is reused across calls by default (TTL 0): a
   // moved tree must be seen as moved. Never throws.
   async treeHashAsync(options = {}) {
     const ttlMs = options && Number.isFinite(options.ttlMs)
       ? options.ttlMs
       : TREEHASH_CACHE_TTL_MS;
-    const indexPath = path.join(this.#paths.tmp, "index." + process.pid + ".tmp");
-    const cached = asyncTreeHashCache.get(indexPath);
+    const key = this.#paths.tmp;
+    const cached = asyncTreeHashCache.get(key);
     if (ttlMs > 0 && cached && this.#now() - cached.at < ttlMs) return cached.value;
-    let flight = asyncTreeHashFlights.get(indexPath);
+    let flight = asyncTreeHashFlights.get(key);
     if (!flight) {
-      flight = this.#computeTreeHashAsync(indexPath)
+      flight = this.#computeTreeHashAsync()
         .then((value) => {
-          asyncTreeHashCache.set(indexPath, { value: value, at: this.#now() });
+          asyncTreeHashCache.set(key, { value: value, at: this.#now() });
           return value;
         })
         .finally(() => {
-          asyncTreeHashFlights.delete(indexPath);
+          asyncTreeHashFlights.delete(key);
         });
-      asyncTreeHashFlights.set(indexPath, flight);
+      asyncTreeHashFlights.set(key, flight);
     }
     return flight;
   }
 
-  async #computeTreeHashAsync(indexPath) {
+  async #computeTreeHashAsync() {
+    const indexPath = path.join(this.#paths.tmp, "index." + process.pid + "." + crypto.randomUUID() + ".tmp");
     try {
       fs.mkdirSync(this.#paths.tmp, { recursive: true });
       const env = Object.assign({}, process.env, { GIT_INDEX_FILE: indexPath });
@@ -838,10 +837,9 @@ export class Ledger {
         if (stderrText) detail = stderrText;
       }
       this.#lastTreeHashError = detail.split(NL)[0];
-      // A corrupt/racy persistent index must not poison later calls.
-      try { fs.rmSync(indexPath, { force: true }); } catch (ignored) { /* best effort */ }
-      asyncTreeHashCache.delete(indexPath);
       return null;
+    } finally {
+      try { fs.rmSync(indexPath, { force: true }); } catch (ignored) { /* best effort */ }
     }
   }
 
