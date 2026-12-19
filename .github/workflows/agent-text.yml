@@ -4,6 +4,7 @@ name: Verify agent-facing text
 # run on every push even when the package registry is unavailable.
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
