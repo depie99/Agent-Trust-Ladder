@@ -1,7 +1,7 @@
 name: Verify agent-facing text
 
 # Dependency-free: this job installs nothing. The checks are pure Node builtins so they
-# run on every push even when the package registry is unavailable.
+# run on main pushes and pull requests even when the package registry is unavailable.
 on:
   push:
     branches: [main]
