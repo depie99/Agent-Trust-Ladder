@@ -2,6 +2,7 @@ name: Verify ATL skill contracts and evaluation fixtures
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:

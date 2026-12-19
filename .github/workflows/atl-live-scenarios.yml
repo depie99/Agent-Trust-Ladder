@@ -8,6 +8,7 @@ name: ATL live scenarios
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
