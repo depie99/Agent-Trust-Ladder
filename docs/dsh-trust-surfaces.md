@@ -11,6 +11,14 @@ the executable [clean-install check](#8-verification).
 
 ---
 
+When the DSH trust plugin has no configured `root`, session-scoped checks,
+commands, tools, and web requests use the workspace that owns the session.
+If ownership is unavailable and DSH supplies a working directory, ATL uses the
+deepest registered workspace containing that directory after canonicalizing the
+paths. Operations without a session retain the registry's default workspace
+selection. The tool guard still requires the working directory to be inside
+the resolved workspace.
+
 ## 1. Pins and the hosts this document is verified against
 
 | Item | Pin | Where verified |

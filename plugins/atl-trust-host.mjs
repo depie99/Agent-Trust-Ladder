@@ -309,7 +309,7 @@ function logRootAccessError(error) {
 // fixed the same read in the panel. `reflect.get(name, false)` is the
 // non-throwing door and keeps the service optional, so a host without a
 // registry still gets the tool-only behaviour instead of a hard dependency.
-function workspaceRootOf(ctx, onError, requireStarted) {
+function workspaceRootOf(ctx, onError, requireStarted, operation, sessionId) {
   if (!ctx) return "";
   let registry = null;
   try {
@@ -323,10 +323,40 @@ function workspaceRootOf(ctx, onError, requireStarted) {
   if (!registry) return "";
   try {
     const rows = typeof registry.list === "function" ? registry.list() : (Array.isArray(registry.workspaces) ? registry.workspaces : []);
+    if (operation?.agent || sessionId) {
+      const owner = sessionId && rows.find((row) => Array.isArray(row?.sessionIds) && row.sessionIds.includes(sessionId));
+      if (typeof owner?.path === "string" && path.isAbsolute(owner.path)) return owner.path;
+      const session = operation?.agent?.session ?? (sessionId ? ctx.get?.("sessions", false)?.get(sessionId) : undefined);
+      const cwd = workingDirectoryOf(ctx, session);
+      if (!cwd || !path.isAbsolute(cwd)) return "";
+      const canonicalCwd = canonicalDirectory(cwd);
+      if (!canonicalCwd) return "";
+      let closest = "";
+      for (const row of rows) {
+        if (typeof row?.path !== "string" || !path.isAbsolute(row.path)) continue;
+        const candidate = canonicalDirectory(row.path);
+        if (candidate && candidate.length > closest.length && relativeTarget(candidate, canonicalCwd) !== null) {
+          closest = candidate;
+        }
+      }
+      return closest;
+    }
     const row = rows.find((item) => item && (item.active === true || item.selected === true)) || rows[0];
     return row && typeof row.path === "string" ? row.path : "";
   } catch (error) {
     onError(error);
+    return "";
+  }
+}
+
+function workingDirectoryOf(ctx, session) {
+  return session && (ctx.get?.("workingDirectory", false)?.get(session) ?? session.header?.cwd);
+}
+
+function canonicalDirectory(directory) {
+  try {
+    return fs.realpathSync(directory);
+  } catch {
     return "";
   }
 }
@@ -338,8 +368,8 @@ export function apply(ctx, rawConfig) {
   try {
     const config = normalizeConfig(rawConfig);
     const previewRoots = readPreviewRoots();
-    const root = function () {
-      return config.root && config.root.length > 0 ? config.root : workspaceRootOf(ctx, logRootAccessError);
+    const root = function (operation, sessionId = sessionIdOf(operation)) {
+      return config.root || workspaceRootOf(ctx, logRootAccessError, false, operation, sessionId);
     };
     // Activation asks only for a started service: before init finishes the
     // registry is provided but not usable, and that is not an error to report.
@@ -449,12 +479,12 @@ function hardDenial(ctx, config, root, exec, checkReceipt) {
     return guardDenial("ATL does not delegate this irreversible action.");
   }
 
-  const workspace = root();
+  const workspace = root(exec);
   if (!workspace || !path.isAbsolute(workspace) || exec.environment) {
     return guardDenial("ATL cannot resolve a local workspace for this action.", "ATL_WORKSPACE_REQUIRED");
   }
   const ledgerRoot = fs.realpathSync(workspace);
-  const cwd = ctx.get?.("workingDirectory", false)?.get(agent.session) ?? agent.session?.header?.cwd;
+  const cwd = workingDirectoryOf(ctx, agent.session);
   if (!cwd || !path.isAbsolute(cwd)) {
     return guardDenial("ATL cannot resolve the session working directory.", "ATL_WORKSPACE_REQUIRED");
   }
@@ -555,7 +585,7 @@ function registerGate(ctx, config, root, logOnce, checkGuard) {
       const denial = checkGuard?.(exec, false);
       if (denial) return { kind: "deny", ...denial };
       try {
-        const activeRoot = root();
+        const activeRoot = root(exec);
         if (typeof exec?.name === "string" && activeRoot) {
           const decision = await evaluateGate({
             toolName: exec.name,
@@ -613,6 +643,10 @@ function readPreviewRoots() {
   }
 }
 
+function routeSessionId(url) {
+  return url.searchParams.get("session") || url.searchParams.get("sessionId") || null;
+}
+
 function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
   const connection = ctx && ctx.connection;
   const fetch = connection && connection.fetch;
@@ -644,10 +678,10 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
 
   register("/api/atl/trust/snapshot", ["GET"], async function (request) {
     const url = new URL(request.url);
-    const sessionId = url.searchParams.get("session") || null;
+    const sessionId = routeSessionId(url);
     const preview = url.searchParams.get("preview") || "";
     const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
-    const activeRoot = previewRoot || root();
+    const activeRoot = previewRoot || root(null, sessionId);
     if (!activeRoot) return json({ healthy: false, version: 1, error: "No active workspace." }, 200);
     if (seed && seed.pending) { try { await seed.pending; } catch { /* the read stays fail-quiet */ } }
     const computed = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
@@ -665,21 +699,24 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
       body = {};
     }
     const action = body && typeof body.action === "string" ? body.action : "";
-    const sessionId = body && typeof body.sessionId === "string" ? body.sessionId : null;
+    const sessionId = (typeof body?.sessionId === "string" && body.sessionId)
+      || (typeof body?.session === "string" && body.session)
+      || routeSessionId(new URL(request.url));
+    const activeRoot = root(null, sessionId);
+    if (!activeRoot) return json({ error: "No active workspace." }, 400);
     if (action === "recheck") {
-      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
       const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : snapshot.verdict.itemId;
       if (!itemId) return json({ error: "No receipt to recheck." }, 400);
-      const started = startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, root()) });
+      const started = startRecheck(itemId, { root: activeRoot, sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, activeRoot) });
       return json({ jobId: started.jobId, itemId: itemId, label: started.label });
     }
     if (action === "record-evidence") {
-      if (!root()) return json({ error: "No active workspace." }, 400);
       const itemId = typeof body.itemId === "string" ? body.itemId.trim() : "";
       if (!itemId) return json({ error: "itemId is required." }, 400);
       let recorded = [];
       try {
-        recorded = await recordAnswers(root(), config, itemId, body.answers);
+        recorded = await recordAnswers(activeRoot, config, itemId, body.answers);
       } catch (error) {
         return json({ error: errorMessage(error) }, 400);
       }
@@ -687,9 +724,9 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
       // says "Receipt T-001" while other sessions honestly see the workspace's
       // latest receipt.
       if (sessionId) {
-        try { await recordSelection({ root: root(), itemId: itemId, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
+        try { await recordSelection({ root: activeRoot, itemId: itemId, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
       }
-      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
       const complete = EVIDENCE_QUESTIONS.every(function (key) {
         return snapshot.questions.some(function (row) { return row && row.key === key && row.status === "ok"; });
       });
@@ -698,21 +735,21 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
     if (action === "select-item") {
       const itemId = typeof body.itemId === "string" && body.itemId.length > 0 ? body.itemId : null;
       if (!itemId) return json({ error: "itemId is required." }, 400);
-      await recordSelection({ root: root(), itemId: itemId, sessionId: sessionId });
-      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      await recordSelection({ root: activeRoot, itemId: itemId, sessionId: sessionId });
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
       return json({ ok: true, itemId: itemId, verdict: snapshot.verdict });
     }
     if (action === "toggle") {
       const id = typeof body.id === "string" ? body.id : "";
       const surface = resolveConfig({ pluginConfig: config }).surfaces.find((row) => row.id === id);
       if (!surface) return json({ error: "Unknown toggle." }, 400);
-      await recordToggle({ root: root(), id: id, enabled: body.enabled !== false, sessionId: sessionId });
-      const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+      await recordToggle({ root: activeRoot, id: id, enabled: body.enabled !== false, sessionId: sessionId });
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
       return json({ ok: true, config: snapshot.config });
     }
     if (action === "approve" || action === "reject") {
       await recordGateDecision({
-        root: root(),
+        root: activeRoot,
         itemId: typeof body.itemId === "string" ? body.itemId : null,
         decision: action,
         toolName: typeof body.toolName === "string" ? body.toolName : null,
@@ -729,7 +766,9 @@ function registerRoutes(ctx, config, root, logOnce, previewRoots, seed) {
     if (!itemId) return json({ error: "item is required." }, 400);
     const preview = url.searchParams.get("preview") || "";
     const previewRoot = previewRoots && preview ? previewRoots[preview] : null;
-    const ledger = openSessionLedger({ root: previewRoot || root(), config: config });
+    const activeRoot = previewRoot || root(null, routeSessionId(url));
+    if (!activeRoot) return json({ error: "No active workspace." }, 400);
+    const ledger = openSessionLedger({ root: activeRoot, config: config });
     const read = ledger.read();
     const record = read.state && read.state.items ? read.state.items[itemId] : null;
     return json({
@@ -790,21 +829,22 @@ function registerCommands(ctx, config, root, logOnce) {
       const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
       const sessionId = sessionIdOf(invocation);
       try {
-        if (!root()) return { kind: "error", text: "No active workspace." };
-        await ensureSessionLedger(root(), config);
+        const activeRoot = root(invocation, sessionId);
+        if (!activeRoot) return { kind: "error", text: "No active workspace." };
+        await ensureSessionLedger(activeRoot, config);
         if (/^receipt/i.test(raw)) {
-          const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+          const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
           const itemId = raw.replace(/^receipt/i, "").trim() || snapshot.verdict.itemId;
           if (!itemId) return { kind: "error", text: "No receipt selected. Record evidence first." };
-          const ledger = openSessionLedger({ root: root(), config: config });
+          const ledger = openSessionLedger({ root: activeRoot, config: config });
           return { kind: "success", text: ledger.receiptMarkdown(itemId) };
         }
         if (raw.length > 0) {
-          try { await recordSelection({ root: root(), itemId: raw, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
+          try { await recordSelection({ root: activeRoot, itemId: raw, sessionId: sessionId }); } catch (error) { /* selection is best effort */ }
         }
-        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
-        const text = formatTrustReport(snapshot, { ledgerRoot: root() });
-        try { await recordToast({ root: root(), text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast trust", error); }
+        const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
+        const text = formatTrustReport(snapshot, { ledgerRoot: activeRoot });
+        try { await recordToast({ root: activeRoot, text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast trust", error); }
         return { kind: "success", text: text };
       } catch (error) {
         logOnce("command trust", error);
@@ -821,10 +861,12 @@ function registerCommands(ctx, config, root, logOnce) {
       const raw = invocation && typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
       const sessionId = sessionIdOf(invocation);
       try {
-        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+        const activeRoot = root(invocation, sessionId);
+        if (!activeRoot) return { kind: "error", text: "No active workspace." };
+        const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
         const itemId = raw || snapshot.verdict.itemId;
         if (!itemId) return { kind: "error", text: "No receipt to re-run." };
-        startRecheck(itemId, { root: root(), sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, root()) });
+        startRecheck(itemId, { root: activeRoot, sessionId: sessionId, config: config, ctx: ctx, verify: makeVerifier(config, activeRoot) });
         return { kind: "success", text: formatVerifyText(snapshot, itemId) };
       } catch (error) {
         logOnce("command verify", error);
@@ -839,9 +881,11 @@ function registerCommands(ctx, config, root, logOnce) {
     handler: async function (invocation) {
       const sessionId = sessionIdOf(invocation);
       try {
-        const snapshot = await computeSnapshot({ root: root(), sessionId: sessionId, config: config });
+        const activeRoot = root(invocation, sessionId);
+        if (!activeRoot) return { kind: "error", text: "No active workspace." };
+        const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionId, config: config });
         const text = formatGatesReport(snapshot);
-        try { await recordToast({ root: root(), text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast gates", error); }
+        try { await recordToast({ root: activeRoot, text: text, tone: "success", sessionId: sessionId }); } catch (error) { logOnce("toast gates", error); }
         return { kind: "success", text: text };
       } catch (error) {
         logOnce("command gates", error);
@@ -899,12 +943,13 @@ function registerTools(ctx, config, root, logOnce) {
       required: ["item", "answers"],
     },
     output: output,
-    execute: async function (args) {
-      if (!root()) throw new Error("No active workspace.");
+    execute: async function (args, exec) {
+      const activeRoot = root(exec);
+      if (!activeRoot) throw new Error("No active workspace.");
       const item = args && typeof args.item === "string" ? args.item.trim() : "";
       if (!item) throw new Error("item is required.");
-      const recorded = await recordAnswers(root(), config, item, args && args.answers);
-      const snapshot = await computeSnapshot({ root: root(), sessionId: null, config: config });
+      const recorded = await recordAnswers(activeRoot, config, item, args && args.answers);
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionIdOf(exec), config: config });
       const complete = EVIDENCE_QUESTIONS.every(function (key) {
         return snapshot.questions.some(function (row) { return row && row.key === key && row.status === "ok"; });
       });
@@ -937,21 +982,22 @@ function registerTools(ctx, config, root, logOnce) {
     },
     output: output,
     execute: async function (args, exec) {
-      if (!root()) throw new Error("No active workspace.");
+      const activeRoot = root(exec);
+      if (!activeRoot) throw new Error("No active workspace.");
       let item = args && typeof args.item === "string" ? args.item.trim() : "";
       if (!item) {
-        const current = await computeSnapshot({ root: root(), sessionId: null, config: config });
+        const current = await computeSnapshot({ root: activeRoot, sessionId: sessionIdOf(exec), config: config });
         item = current.verdict && current.verdict.itemId ? String(current.verdict.itemId) : "";
       }
       if (!item) throw new Error("No receipt to verify; record at least one proof first.");
       const verdict = await runRecheck(item, {
-        root: root(),
+        root: activeRoot,
         sessionId: sessionIdOf(exec),
         config: config,
         ctx: ctx,
-        verify: makeVerifier(config, root()),
+        verify: makeVerifier(config, activeRoot),
       });
-      const snapshot = await computeSnapshot({ root: root(), sessionId: null, config: config });
+      const snapshot = await computeSnapshot({ root: activeRoot, sessionId: sessionIdOf(exec), config: config });
       return {
         item: item,
         ok: Boolean(verdict && verdict.ok),

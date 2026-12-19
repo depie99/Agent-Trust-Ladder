@@ -583,11 +583,12 @@ function nativeCopy(status, questions, rung, verdict) {
 }
 
 /** Fetch one receipt's markdown through the host route (preview-aware). */
-function fetchReceipt(itemId, href, setText) {
+function fetchReceipt(itemId, href, sessionId, setText) {
   const preview = previewDataset();
   const raw = href || ('api/atl/trust/receipt?item=' + encodeURIComponent(itemId));
   const target = new URL(raw, document.baseURI);
   if (preview) target.searchParams.set('preview', preview);
+  if (sessionId) target.searchParams.set('session', sessionId);
   void fetch(target.href, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
     .then((response) => (response.ok ? response.json() : null))
     .then((body) => { setText(body && typeof body.markdown === 'string' && body.markdown ? body.markdown : 'Receipt unavailable.'); })
@@ -600,7 +601,7 @@ function NativeCard(props) {
   const copy = nativeCopy(status, questions, rung, verdict);
   const openReceipt = () => {
     if (receiptText) { setReceiptText(''); return; }
-    fetchReceipt(itemId, props.receiptHref, setReceiptText);
+    fetchReceipt(itemId, props.receiptHref, sessionId, setReceiptText);
   };
   return h('div', {
     'data-atl': 'card', 'data-atl-scope': scope, 'data-item': itemId, 'data-status': status,
@@ -1232,7 +1233,7 @@ function TrustTabBody(props) {
   const recheck = () => { void postAction({ action: 'recheck', itemId, sessionId: props.sessionId || null }); };
   const openReceipt = () => {
     if (receiptText) { setReceiptText(''); return; }
-    fetchReceipt(itemId, snapshot.receipt && typeof snapshot.receipt.href === 'string' ? snapshot.receipt.href : '', setReceiptText);
+    fetchReceipt(itemId, snapshot.receipt && typeof snapshot.receipt.href === 'string' ? snapshot.receipt.href : '', props.sessionId, setReceiptText);
   };
   const reason = trust && Array.isArray(trust.whyNot) && trust.whyNot.length > 0
     ? (typeof trust.whyNot[0] === 'string' ? trust.whyNot[0] : String(trust.whyNot[0].text || ''))
