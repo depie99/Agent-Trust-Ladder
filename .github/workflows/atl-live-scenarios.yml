@@ -23,6 +23,8 @@ jobs:
       ATL_PLUGIN_DSH_E2E: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # Public release acceptance verifies source ancestry.
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x
