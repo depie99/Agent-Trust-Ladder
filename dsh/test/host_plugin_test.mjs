@@ -723,3 +723,91 @@ test("store and plugin see the same snapshot for the same session", async functi
     cleanup(root);
   }
 });
+
+test("multi-workspace guard and gate honor ownership, nested cwd, and explicit root", async function () {
+  const first = mkRoot();
+  const second = mkRoot();
+  const nested = fs.mkdtempSync(path.join(second, "worktree-"));
+  const outside = mkRoot();
+  try {
+    await seed({ root: first });
+    const rows = [
+      { path: first, sessionIds: [] },
+      { path: second, sessionIds: ["owned"] },
+      { path: nested, sessionIds: [] },
+    ];
+    const ctx = fakeCtx();
+    ctx.workspaceRegistry = { list: () => rows };
+    ctx.get = (name) => name === "workingDirectory" ? { get: (session) => session.cwd } : undefined;
+    let guard;
+    ctx.tools.guard = (check) => { guard = check; };
+    apply(ctx, {});
+    const execution = (id, cwd, name = "bash", args = { command: "echo test" }) => ({
+      name, arguments: args, agent: { session: { id, cwd, header: { cwd: outside } } },
+    });
+
+    assert.equal(guard(execution("owned", nested, "write", { file_path: "../file.txt" })), undefined);
+    const unowned = execution("unowned", nested);
+    assert.equal(guard(unowned), undefined);
+    assert.equal((await decisionFor(ctx, unowned)).nextCalls, 1);
+    assert.equal(guard(execution("unowned", nested, "write", { file_path: "../file.txt" })).info.code, "ATL_TOOL_CEILING");
+    assert.equal(guard(execution("unknown", outside)).info.code, "ATL_WORKSPACE_REQUIRED");
+    assert.equal(guard(execution("owned", outside)).info.code, "ATL_WORKSPACE_REQUIRED");
+
+    apply(ctx, { root: first });
+    assert.equal(guard(execution("owned", nested)).info.code, "ATL_WORKSPACE_REQUIRED");
+    assert.equal(guard(execution("owned", first)), undefined);
+  } finally {
+    cleanup(first);
+    cleanup(second);
+    cleanup(outside);
+  }
+});
+
+test("multi-workspace routes and commands keep session reads and mutations in one ledger", async function () {
+  const first = mkRoot();
+  const second = mkRoot();
+  const origin = "http://127.0.0.1:3080";
+  try {
+    await seed({ root: first, item: "first-item" });
+    await seed({ root: second, item: "second-item" });
+    const ctx = fakeCtx();
+    ctx.workspaceRegistry = { list: () => [
+      { path: first, sessionIds: [] },
+      { path: second, sessionIds: ["owned"] },
+    ] };
+    ctx.get = (name) => name === "sessions"
+      ? new Map([["live", { header: { cwd: second } }]])
+      : undefined;
+    apply(ctx, {});
+    const snapshotRoute = routeFor(ctx, "/api/atl/trust/snapshot");
+    const actionRoute = routeFor(ctx, "/api/atl/trust/action");
+    const receiptRoute = routeFor(ctx, "/api/atl/trust/receipt");
+    const snapshot = async (query) => (await snapshotRoute.fetch(getRequest(origin + snapshotRoute.path + query))).json();
+
+    assert.equal((await snapshot("")).verdict.itemId, "first-item");
+    assert.equal((await snapshot("?session=owned")).verdict.itemId, "second-item");
+    assert.equal((await snapshot("?sessionId=live")).verdict.itemId, "second-item");
+    assert.equal((await snapshot("?session=unknown")).healthy, false);
+    const denied = await actionRoute.fetch(postRequest(origin + actionRoute.path, {
+      action: "toggle", id: "panel", enabled: false, sessionId: "unknown",
+    }));
+    assert.equal(denied.status, 400);
+    const toggled = await actionRoute.fetch(postRequest(origin + actionRoute.path, {
+      action: "toggle", id: "panel", enabled: false, sessionId: "owned",
+    }));
+    assert.equal(toggled.status, 200);
+    assert.equal((await snapshot("?session=owned")).config.surfaces.find((surface) => surface.id === "panel").enabled, false);
+    assert.equal((await snapshot("")).config.surfaces.find((surface) => surface.id === "panel").enabled, true);
+    const receipt = await receiptRoute.fetch(getRequest(origin + receiptRoute.path + "?item=second-item&session=owned"));
+    assert.equal((await receipt.json()).rung, "L3");
+    const report = await commandFor(ctx, "trust").handler({
+      rawInput: "receipt second-item", agent: { sessionId: "owned" },
+    });
+    assert.equal(report.kind, "success");
+    assert.match(report.text, /second-item/);
+  } finally {
+    cleanup(first);
+    cleanup(second);
+  }
+});
