@@ -7,6 +7,7 @@ name: Verify DSH trust surfaces
 # suites once per tested host version from release/version.json "hosts".
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:

@@ -2,6 +2,7 @@ name: Verify ATL runtime
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
