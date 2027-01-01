@@ -241,3 +241,12 @@ body.tasks-design {
   body.tasks-design .process-legend { gap:8px; }
   body.tasks-design .process-graph-toolbar .btn { padding-inline:10px; }
 }
+
+// Keep mixed Persian task titles readable without changing the user text.
+html:lang(fa) body.tasks-design {
+  .task-card .task-title-text,
+  .task-workspace .task-detail-title {
+    font-family:"Vazirmatn", "Segoe UI", Arial, sans-serif;
+    line-height:1.75;
+  }
+}
