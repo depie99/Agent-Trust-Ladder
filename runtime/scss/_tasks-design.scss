@@ -245,5 +245,8 @@ body.tasks-design {
 // Keep mixed Persian task titles readable without changing the user text.
 html:lang(fa) body.tasks-design {
   .task-card .task-title-text,
-  .task-workspace .task-detail-title { line-height:1.75; }
+  .task-workspace .task-detail-title {
+    font-family:"Vazirmatn", "Segoe UI", Arial, sans-serif;
+    line-height:1.75;
+  }
 }
