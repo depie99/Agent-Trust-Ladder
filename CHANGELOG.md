@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.10.2 — 2027-01-02 (issue #174)
+- Shell commands are classified by **Command Effect** — what the command invokes —
+  instead of running the edit-target path regexes on raw command text. A provably
+  read-only command (`ls`, `grep`, read-only `git` subcommands, vetted `pwsh`
+  cmdlets; allowlist + per-flag audit + all-parts composition, fail-closed) is
+  admitted at required level 0: no guard refusal, no gate ask, in every workspace,
+  declared ceilings included. The reported case — `ls -d ~/harness/deploy/a2a*`
+  refused as `production_ops` — is admitted; so is its `dep*/` glob variant.
+- Mutating commands keep today's pipeline byte-for-byte: L2 required, task class
+  derived from command text (it is load-bearing protection — `deploy.sh --plan` in
+  a docs workspace still refuses), destructive-regex irreversibility unchanged.
+  The destructive regex is skipped only for commands recognized read-only, so
+  `grep -n "git reset --hard" README.md` is no longer "irreversible".
+- The #174 ceiling-refusal formatter and its suite port upstream from
+  depie99/atl-marketplace#37: every refusal backed by a real ceiling comparison
+  names the binding class, its ceiling, and the required level; an unsupported
+  declared class keeps its own honest reason.
+- Out of scope (follow-ups: atl-marketplace #47/#48): `terminal_send`'s `args.text`
+  payload, veto-based irreversible refusals (e.g. `find -delete` stays L2-gated),
+  and evasion hardening for obscured mutating targets.
+- Evidence: red control recorded at `d13f76d` (`command_effect_test` TC-CE-018
+  discriminates); offline suites `command_effect_test` 18/18, `refusal_message_test`
+  7/7, `engine_test` 23/23, `host_plugin_test` 21/21; real host `0.2.3-alpha.4`
+  `monotonic_guard_test` 10/10 + `auto_review_order_test` 2/2; seven-row live
+  receipt (`verification/plugin_command_effect_live_test.mjs`, opt-in
+  `ATL_COMMAND_EFFECT_E2E=1`).
+
 ## Unreleased — @depie99/atl-plugin 0.6.28 / root @depie99/atl 0.2.0 (issue #158)
 - The Control Plane plugin bundle and the root package no longer declare a window for DSH hosts.
   The plugin's `engines.dsh` is now the exact tested-hosts alternation

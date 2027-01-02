@@ -68,6 +68,139 @@ var PATH_KEYS = ["file_path", "path", "file", "notebook_path", "target_file", "f
 var DESTRUCTIVE_COMMAND = /(git\s+push\s+(--force|-f)|git\s+reset\s+--hard|git\s+clean\s+-[fdx]|rm\s+(-[a-z]*r[a-z]*|-[a-z]*f[a-z]*)\s|rm\s+-rf\s|drop\s+(table|database)|truncate\s+table|shutdown|mkfs|dd\s+if=)/i;
 var DESTRUCTIVE_TOOL = /(^|[_-])(delete|remove|destroy|unlink|truncate)([_-]|$)/i;
 
+// ---- #174: Command Effect — what a shell command invokes ------------------
+// Decision record: depie99/atl-marketplace#38 tickets #42/#43 (map issue #38,
+// fix issue #46); spec release-evidence/issue-174-command-effect.md.
+// A command tool is `read-only` only when every part of the command provably
+// inspects; everything else — including anything unrecognized — is `mutating`
+// and keeps today's pipeline (L2, text-derived class, destructive regex).
+var READONLY_PEEL_DEPTH = 3;
+var COMMAND_EFFECT_MAX_LENGTH = 10000;
+var READONLY_BASH_PROGRAMS = new Set([
+  "ls", "cat", "head", "tail", "wc", "stat", "du", "df", "file", "tree",
+  "pwd", "which", "grep", "rg", "find",
+]);
+var GIT_READONLY_SUBCOMMANDS = new Set([
+  "status", "log", "diff", "show", "branch", "remote", "tag", "rev-parse",
+  "blame", "shortlog", "describe", "ls-files",
+]);
+var GIT_VETO_OPTION = /^(-c$|--ext-diff|--exec)/;
+var FIND_VETO_FLAG = /^(-delete$|-exec|-ok|-fprint)/;
+var PWSH_READONLY_PROGRAMS = new Set([
+  "get-childitem", "get-content", "get-item", "get-command", "select-string",
+  "test-path", "measure-object", "compare-object",
+  "ls", "dir", "gci", "cat", "type", "gc", "sls",
+]);
+var ASSIGNMENT_TOKEN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+// Quote-aware tokenizer: quoted spans become single opaque tokens; the
+// separators ; && || & and newlines split segments. Returns null when the
+// text cannot be analyzed safely (unclosed quote) — callers fail closed.
+function tokenizeCommand(text) {
+  var segments = [];
+  var segment = [];
+  var current = "";
+  var quote = null;
+  for (var i = 0; i < text.length; i += 1) {
+    var ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+      continue;
+    }
+    if (ch === "\"" || ch === "'") { quote = ch; continue; }
+    if (ch === ";" || ch === "|" || ch === "&" || ch === "\n") {
+      if ((ch === "|" || ch === "&") && text[i + 1] === ch) i += 1;
+      if (current) { segment.push(current); current = ""; }
+      if (segment.length > 0) segments.push(segment);
+      segment = [];
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      if (current) { segment.push(current); current = ""; }
+      continue;
+    }
+    current += ch;
+  }
+  if (quote) return null;
+  if (current) segment.push(current);
+  if (segment.length > 0) segments.push(segment);
+  return segments;
+}
+
+// One segment is read-only when, after peeling the safe wrappers, the first
+// token names a read-only program of the dialect and no veto flag follows.
+function readSegmentEffect(segment, dialect) {
+  var peelLeft = READONLY_PEEL_DEPTH;
+  var index = 0;
+  while (index < segment.length && peelLeft > 0) {
+    var word = segment[index].toLowerCase();
+    if (word === "sudo" || word === "nohup" || word === "command") { index += 1; peelLeft -= 1; continue; }
+    if (word === "env") {
+      if (segment[index + 1] && segment[index + 1].charAt(0) === "-") return false;
+      index += 1; peelLeft -= 1; continue;
+    }
+    if (word === "timeout") {
+      if (segment[index + 1] && /^\d+(\.\d+)?$/.test(segment[index + 1])) { index += 2; peelLeft -= 1; continue; }
+      return false;
+    }
+    break;
+  }
+  if (index >= segment.length) return false;
+  if (ASSIGNMENT_TOKEN.test(segment[index])) return false;
+  var program = segment[index].normalize("NFKC").toLowerCase();
+  if (dialect === "pwsh") return PWSH_READONLY_PROGRAMS.has(program);
+  if (dialect === "bash") {
+    if (program === "git") {
+      var sub = index + 1 < segment.length ? segment[index + 1].toLowerCase() : "";
+      if (!GIT_READONLY_SUBCOMMANDS.has(sub)) return false;
+      for (var k = index + 2; k < segment.length; k += 1) {
+        if (GIT_VETO_OPTION.test(segment[k])) return false;
+      }
+      return true;
+    }
+    if (program === "find") {
+      for (var j = index + 1; j < segment.length; j += 1) {
+        if (FIND_VETO_FLAG.test(segment[j])) return false;
+      }
+      return true;
+    }
+    return READONLY_BASH_PROGRAMS.has(program);
+  }
+  return false;
+}
+
+// Command Effect for a shell payload. Only the plain shell tools (bash on
+// POSIX, pwsh on Windows) can ever resolve read-only; program runtimes
+// (run_code, cua_run_code) and PTY writers (terminal_send) never do.
+export function commandEffect(baseName, command) {
+  if (baseName !== "bash" && baseName !== "pwsh") return "mutating";
+  if (typeof command !== "string" || command.length === 0) return "mutating";
+  if (command.length > COMMAND_EFFECT_MAX_LENGTH) return "mutating";
+  for (var v = 0; v < command.length; v += 1) {
+    var ch = command[v];
+    // Redirection, substitution, backticks, and any subshell/process
+    // substitution form veto read-only for the whole command.
+    if (ch === ">" || ch === "<" || ch === "`" || ch === "(" || ch === ")") return "mutating";
+  }
+  var segments = tokenizeCommand(command);
+  if (!segments || segments.length === 0) return "mutating";
+  for (var s = 0; s < segments.length; s += 1) {
+    if (!readSegmentEffect(segments[s], baseName)) return "mutating";
+  }
+  return "read-only";
+}
+
+// DSH publishes mcp__<server>__<tool>; mirror actionForTool's suffix unwrap.
+function commandToolBaseName(toolName) {
+  var name = typeof toolName === "string" ? toolName.toLowerCase() : "";
+  if (name.startsWith("mcp__")) {
+    var separator = name.lastIndexOf("__");
+    if (separator > 5) name = name.slice(separator + 2);
+  }
+  return name;
+}
+
 var TASK_CLASS_RULES = [
   { taskClass: "migrations", test: function (value) { return /(^|\/)(migrations?|migrate|schema|ddl)(\/|\.|$)/i.test(value) || /\.sql$/i.test(value); } },
   { taskClass: "auth_payments_privacy", test: function (value) { return /(^|\/)(auth|login|oauth|sessions?|passwords?|secrets?|credentials?|tokens?|payments?|billing|privacy)(\/|\.|$)/i.test(value); } },
@@ -189,22 +322,37 @@ export function requiredLevelForAction(action) {
   return 0;
 }
 
-// classify({toolName, args}) -> { toolName, action, path, taskClass, requiredLevel, irreversible }
+// classify({toolName, args}) -> { toolName, action, effect, path, taskClass, requiredLevel, irreversible }
 // Default task class is feature_work (ladder template default posture).
+// #174: command tools resolve a Command Effect first. A read-only command is
+// admitted at level 0 and derives no task class from its text; a mutating
+// command keeps today's pipeline exactly (L2, text-derived class, destructive
+// regex) — the text class is load-bearing protection for mutating commands.
 export function classify(options) {
   var input = options && typeof options === "object" ? options : {};
   var toolName = typeof input.toolName === "string" ? input.toolName : "";
   var args = input.args && typeof input.args === "object" ? input.args : {};
   var filePath = pathFromArgs(args);
   var action = actionForTool(toolName, args);
-  var taskClass = taskClassForPath(filePath || (typeof args.command === "string" ? args.command : ""));
+  var effect = action === "command"
+    ? commandEffect(commandToolBaseName(toolName), typeof args.command === "string" ? args.command : undefined)
+    : null;
+  var requiredLevel = requiredLevelForAction(action);
+  var taskClass;
+  if (effect === "read-only") {
+    requiredLevel = 0;
+    taskClass = DEFAULT_TASK_CLASS;
+  } else {
+    taskClass = taskClassForPath(filePath || (typeof args.command === "string" ? args.command : ""));
+  }
   return {
     toolName: toolName,
     action: action,
+    effect: effect,
     path: filePath,
     taskClass: taskClass,
-    requiredLevel: requiredLevelForAction(action),
-    irreversible: isIrreversible(toolName, args),
+    requiredLevel: requiredLevel,
+    irreversible: effect === "read-only" ? false : isIrreversible(toolName, args),
   };
 }
 

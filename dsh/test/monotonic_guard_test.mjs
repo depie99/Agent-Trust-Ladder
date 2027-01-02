@@ -204,6 +204,37 @@ test("the configured task-class ceiling also holds computer use programs", async
   assert.equal(existsSync(f.sentinel), false);
 });
 
+// Issue #174: Command Effect. The read-only admission passes every ceiling
+// (any declared class, any earned rung) and never asks; mutating commands
+// keep today's pipeline byte-for-byte, refusals included.
+test("read-only commands pass through; mutating refusals keep their ceilings", async (t) => {
+  const f = fixture(t);
+  const a = f.agent("main");
+  assert.equal((await f.call("bash", { command: "ls -d ~/harness/deploy/a2a*" }, a)).isError, false,
+    "the reported read-only listing executes");
+  assert.equal((await f.call("bash", { command: "ls -d ~/harness/dep*/a2a*" }, a)).isError, false,
+    "the glob variant is read-only too");
+  assert.equal((await f.call("bash", { command: 'grep -n "git reset --hard" README.md' }, a)).isError, false,
+    "quoted destructive text inside a read-only grep is not irreversible");
+  assert.deepEqual(f.prompts, [], "read-only commands never ask");
+  assert.deepEqual(f.executed.map(({ name }) => name), ["bash", "bash", "bash"]);
+
+  const ops = fixture(t, { taskClass: "production_ops" });
+  const opsAgent = ops.agent("main");
+  assert.equal((await ops.call("bash", { command: "ls src" }, opsAgent)).isError, false,
+    "a read-only listing bypasses the declared ceiling");
+  deny(await ops.call("bash", { command: "npm test" }, opsAgent), "ATL_TOOL_CEILING");
+  deny(await ops.call("bash", { command: "rm -rf build" }, opsAgent), "ATL_TOOL_CEILING");
+  assert.deepEqual(ops.prompts, [], "a ceiling denial never asks");
+  assert.deepEqual(ops.executed.map(({ name }) => name), ["bash"]);
+
+  const docs = fixture(t, { taskClass: "docs_and_examples" });
+  const docsAgent = docs.agent("main");
+  deny(await docs.call("bash", { command: "deploy.sh --plan" }, docsAgent), "ATL_TOOL_CEILING");
+  assert.deepEqual(docs.prompts, [], "the mutating deploy refusal never asks");
+  assert.deepEqual(docs.executed.map(({ name }) => name), []);
+});
+
 test("completion requires current evidence for the exact tool, target, revision and session", async (t) => {
   const f = fixture(t);
   const a = f.agent("main");

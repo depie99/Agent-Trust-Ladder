@@ -78,7 +78,12 @@ The bundle makes no direct network requests and stores no credentials. A configu
    digests. A passing check cannot independently certify the prose answers.
 3. **Dispatch coverage follows the tool classifier.** The guard covers the two
    native completion actions and classified tool calls. Shell command classification
-   is heuristic. The host sandbox owns filesystem confinement. Direct calls to
+   is heuristic (#174): a command is admitted without gating only when its whole
+   Command Effect is provably read-only (allowlist + per-flag audit + composition,
+   fail-closed to mutating); mutating commands keep the L2 gate, text-derived
+   task class, and destructive-regex refusal. Read-only commands carry the same
+   boundary as read-only tools — no credential-path or workspace checks — and the
+   host sandbox owns filesystem confinement. Direct calls to
    service methods such as `ctx.goals.complete()` do not enter the tool pipeline.
 4. **The ledger is local state, not an append-only notary.** A user with write access can delete
    `.trust/`. The receipt detects content changes, not deletion by the owner; the documented

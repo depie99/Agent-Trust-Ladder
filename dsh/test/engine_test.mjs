@@ -608,6 +608,36 @@ test("the gate holds destructive commands and names them; safe commands pass at 
   }
 });
 
+test("a read-only command skips the gate entirely (#174)", async function () {
+  const root = mkRoot();
+  try {
+    await seed({ root: root, rung: "L0", answers: 0 }); // an item exists, nothing earned
+    const jobs = fakeJobs();
+    const listed = await evaluateGate({
+      toolName: "bash",
+      args: { command: "ls -d ~/harness/deploy/a2a*" },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(listed, undefined, "a read-only listing never reaches the gate, at any earned rung");
+    assert.equal(jobs.specs.length, 0, "no recheck is started for a read-only command");
+    const quoted = await evaluateGate({
+      toolName: "bash",
+      args: { command: 'grep -n "git reset --hard" README.md' },
+      root: root,
+      sessionId: "s1",
+      now: T0,
+      ctx: { jobs: jobs },
+    });
+    assert.equal(quoted, undefined, "a read-only grep is not held by the destructive regex");
+    assert.equal(jobs.specs.length, 0);
+  } finally {
+    cleanup(root);
+  }
+});
+
 test("a command below the earned rung triggers the one recheck and then asks", async function () {
   const root = mkRoot();
   try {
