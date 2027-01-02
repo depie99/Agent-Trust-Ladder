@@ -159,6 +159,12 @@ test("TC-CE-010: path-qualified, oversized, and empty payloads fail closed", () 
   }
 });
 
+test("TC-CE-019: an escaped quote does not open a quote span (OCR round 3)", () => {
+  const escaped = classify({ toolName: "bash", args: { command: 'grep \\"pattern\\" file.txt' } });
+  assert.equal(escaped.effect, "read-only", "the escaped quotes are literal text, not a quote span");
+  assert.equal(escaped.requiredLevel, 0);
+});
+
 test("TC-CE-011: non-shell command tools never resolve read-only", () => {
   const program = classify({ toolName: "cua_run_code", args: { code: "ls", description: "d" } });
   assert.equal(program.effect, "mutating");

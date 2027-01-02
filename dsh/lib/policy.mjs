@@ -108,6 +108,10 @@ function tokenizeCommand(text) {
       else current += ch;
       continue;
     }
+    // OCR (PR #177 round 3): a backslash escapes the next character — without
+    // this, `\"` outside quotes opened a span that never closed and failed
+    // closed (safe, but wrong for ordinary escaped quotes).
+    if (ch === "\\" && i + 1 < text.length) { current += text[i + 1]; i += 1; continue; }
     if (ch === "\"" || ch === "'") { quote = ch; continue; }
     if (ch === ";" || ch === "|" || ch === "&" || ch === "\n") {
       if ((ch === "|" || ch === "&") && text[i + 1] === ch) i += 1;
