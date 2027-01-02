@@ -784,6 +784,7 @@ Behavior checks, formal models, and synthetic fixtures.
 | [verification/plan_studio_test.mjs](../verification/plan_studio_test.mjs) | Executable regression check for plan studio. |
 | [verification/planning_model_selection_test.mjs](../verification/planning_model_selection_test.mjs) | Executable regression check for planning model selection. |
 | [verification/plugin_bundle_test.mjs](../verification/plugin_bundle_test.mjs) | Executable regression check for plugin bundle. |
+| [verification/plugin_command_effect_live_test.mjs](../verification/plugin_command_effect_live_test.mjs) | Executable regression check for plugin command effect live. |
 | [verification/plugin_connect_test.mjs](../verification/plugin_connect_test.mjs) | Executable regression check for plugin connect. |
 | [verification/plugin_dsh_live_install_test.mjs](../verification/plugin_dsh_live_install_test.mjs) | Executable regression check for plugin dsh live install. |
 | [verification/plugin_host_approvals_test.mjs](../verification/plugin_host_approvals_test.mjs) | Executable regression check for plugin host approvals. |

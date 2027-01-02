@@ -602,10 +602,12 @@ export async function evaluateGate(options) {
     var root = typeof input.root === "string" && input.root.length > 0 ? input.root : null;
     if (!root) return undefined;
     var classified = policy.classify({ toolName: input.toolName, args: input.args });
-    // Edits need L3 and commands need L2; read-only and unknown tools stay a
-    // passthrough. Before this branch a command could never reach the gate —
-    // `rm -rf` was classified and then ignored (audit F2, 2026-12-08).
-    if (classified.action !== "edit" && classified.action !== "command") return undefined;
+    // Edits need L3, mutating commands need L2; read-only and unknown tools
+    // stay a passthrough (#174: a read-only command is admitted at level 0
+    // without reaching the gate at all). Before this branch a command could
+    // never reach the gate — `rm -rf` was classified and then ignored
+    // (audit F2, 2026-12-08).
+    if (classified.action !== "edit" && (classified.action !== "command" || classified.requiredLevel === 0)) return undefined;
     var now = nowFunction(input.now);
     var config = input.config && typeof input.config === "object" ? input.config : {};
     var sessionId = input.sessionId === undefined ? null : input.sessionId;
