@@ -81,11 +81,11 @@ var READONLY_BASH_PROGRAMS = new Set([
   "pwd", "which", "grep", "rg", "find",
 ]);
 var GIT_READONLY_SUBCOMMANDS = new Set([
-  "status", "log", "diff", "show", "branch", "remote", "tag", "rev-parse",
+  "status", "log", "diff", "show", "rev-parse",
   "blame", "shortlog", "describe", "ls-files",
 ]);
-var GIT_VETO_OPTION = /^(-c$|--ext-diff|--exec)/;
-var FIND_VETO_FLAG = /^(-delete$|-exec|-ok|-fprint)/;
+var GIT_VETO_OPTION = /^(-c$|--ext-diff|--exec|--output)/;
+var FIND_VETO_FLAG = /^(-delete$|-exec|-ok|-fprint|-fls)/;
 var PWSH_READONLY_PROGRAMS = new Set([
   "get-childitem", "get-content", "get-item", "get-command", "select-string",
   "test-path", "measure-object", "compare-object",

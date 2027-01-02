@@ -20,7 +20,7 @@ check('exactly one settings registration', (client.match(/contribute\(ctx, 'plug
 check('no false "Opened the Trust tab" text', !/Opened the Trust tab/.test(host));
 check('package name is dsh-atl-trust', /PACKAGE_NAME = '@depie99\/dsh-atl-trust'/.test(builder));
 const releaseJson = JSON.parse(fs.readFileSync(path.join(root, 'release/version.json'), 'utf8'));
-check('version from release/version.json', /PACKAGE_VERSION = RELEASE\.plugin/.test(builder) && releaseJson.plugin === '0.10.1');
+check('version from release/version.json', /PACKAGE_VERSION = RELEASE\.plugin/.test(builder) && releaseJson.plugin === '0.10.2');
 check('host range derived from release/version.json hosts (issue #149)', /dshEnginesRange\(RELEASE\)/.test(builder)
   && !/['"]>=['"]\s*\+/.test(builder)
   && !/['"] <0\.\d/.test(builder)

@@ -170,7 +170,12 @@ revision and session, with the current tree and matching answer and command
 digests. A passing check cannot independently certify the prose answers.</li>
 <li><strong>Dispatch coverage follows the tool classifier.</strong> The guard covers the two
 native completion actions and classified tool calls. Shell command classification
-is heuristic. The host sandbox owns filesystem confinement. Direct calls to
+is heuristic (#174): a command is admitted without gating only when its whole
+Command Effect is provably read-only (allowlist + per-flag audit + composition,
+fail-closed to mutating); mutating commands keep the L2 gate, text-derived
+task class, and destructive-regex refusal. Read-only commands carry the same
+boundary as read-only tools — no credential-path or workspace checks — and the
+host sandbox owns filesystem confinement. Direct calls to
 service methods such as <code>ctx.goals.complete()</code> do not enter the tool pipeline.</li>
 <li><strong>The ledger is local state, not an append-only notary.</strong> A user with write access can delete
 <code>.trust/</code>. The receipt detects content changes, not deletion by the owner; the documented

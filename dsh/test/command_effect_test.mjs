@@ -86,10 +86,17 @@ test("TC-CE-004: git read-only subcommands are admitted, veto options are not", 
     assert.equal(classified.effect, "read-only", command);
     assert.equal(classified.requiredLevel, 0, command);
   }
-  for (const command of ["git -c core.pager=cat status", "git log --ext-diff", "git --exec-cmd status"]) {
+  for (const command of ["git -c core.pager=cat status", "git log --ext-diff", "git --exec-cmd status", "git diff --output=patch.txt HEAD~1"]) {
     const classified = classify({ toolName: "bash", args: { command } });
     assert.equal(classified.effect, "mutating", command);
     assert.equal(classified.requiredLevel, 2, command);
+  }
+  // OCR (independent review of PR #177): git branch/remote/tag have mutating
+  // forms (branch -D, remote add, tag -d), so they stay outside the set
+  // entirely; GNU find -fls <file> writes a file like -fprint.
+  for (const command of ["git branch -D wip", "git branch", "git remote add origin url", "git tag v1", "find . -fls listing.txt"]) {
+    const classified = classify({ toolName: "bash", args: { command } });
+    assert.equal(classified.effect, "mutating", command);
   }
 });
 
